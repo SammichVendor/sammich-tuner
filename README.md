@@ -2,7 +2,7 @@
 
 # 🥪 Sammich Tuner
 
-**A graphics tuning companion for the VODKA and LarpCity GTA VI runners on Windows**
+**A graphics tuning companion built for the VODKA GTA VI runner on Windows**
 
 ![Platform](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-0078D6)
 ![Python](https://img.shields.io/badge/python-3.10%2B-3776AB)
@@ -20,7 +20,7 @@
 
 ## What it does
 
-The VODKA and LarpCity runners expose more than a hundred graphics settings, many undocumented and some known to cause crashes, glitches or stutter. Sammich Tuner puts them all in one clear window and helps you find settings that look good **and** run well on your PC.
+VODKA exposes more than a hundred graphics settings, many undocumented and some known to cause crashes, glitches or stutter. Sammich Tuner puts them all in one clear window and helps you find settings that look good **and** run well on your PC.
 
 It reads your hardware, the runner's settings file and the runner's own session logs. It explains what each setting does and what it can break, proposes changes based on how your last sessions actually ran, and keeps a way back to a setup that worked.
 
@@ -46,10 +46,15 @@ It reads your hardware, the runner's settings file and the runner's own session 
 
 ## Supported runners
 
-| Runner | Support |
+Sammich Tuner was designed around **VODKA**, and VODKA is where it works best. Every feature is built and tested against it.
+
+| Runner | Status |
 |---|---|
-| **VODKA** | Full: settings, Auto preset, live sessions, update notes, launch and close |
-| **LarpCity Community** | Settings, Auto preset and live sessions |
+| **VODKA** | ✅ **Fully supported.** The focus of the project: settings, Auto preset, live sessions, Report a problem, update notes, launch and close. |
+| **LarpCity Community** and other larp-based runners | ⚠️ **Experimental.** The tuner can find them and change their settings, but this has only been tried briefly to confirm it works. It hasn't been tested in regular play, so problems are unknown. |
+
+> [!WARNING]
+> Using Sammich Tuner with runners other than VODKA is **at your own discretion**. Settings, log formats and behavior differ between runners, so advice, Auto preset decisions and problem fixes may be wrong or have no effect. Your settings file is still backed up before every change.
 
 The tuner finds installed runners automatically; you can switch between them at the top of the window.
 
@@ -57,7 +62,7 @@ The tuner finds installed runners automatically; you can switch between them at 
 
 - Windows 10 or 11
 - [Python](https://www.python.org/downloads/) 3.10 or newer (nothing else to install)
-- VODKA or LarpCity installed and set up
+- VODKA installed and set up (other runners are experimental; see above)
 - An NVIDIA RTX graphics card is recommended. The NVIDIA tab requires one, and the runners themselves are tested mainly on RTX cards.
 
 ## Installation
@@ -98,7 +103,8 @@ Every update is **cryptographically signed**. The tuner verifies the signature a
 ## Known limitations
 
 - **Still in progress:** suggestions are educated guesses that improve with each session. Some settings still need a manual touch, particularly after a runner update changes how they behave.
-- **Runner changes:** VODKA and LarpCity update frequently. New or renamed settings are picked up automatically, but advice for them may lag behind.
+- **Other runners are untested:** only VODKA is fully supported. Other runners have had brief trials only, so issues with them are unknown.
+- **Runner changes:** VODKA updates frequently. New or renamed settings are picked up automatically, but advice for them may lag behind.
 - **Driver texture overrides** don't always take effect in DirectX 12 games, and the runners render through DirectX 12. Compare before and after.
 - **Older GPUs:** cards without hardware ray tracing or mesh shaders (such as the GTX 10 series) are below what the runners need.
 
