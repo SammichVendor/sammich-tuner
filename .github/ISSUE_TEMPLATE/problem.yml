@@ -1,0 +1,56 @@
+name: Problem report
+description: Something looked wrong, ran badly or crashed
+title: "Report: "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for helping improve Sammich Tuner!
+        **Tip:** the tuner can fill this in for you. In the tuner, open **🐞 Report a problem** and click **📤 Share report**.
+  - type: dropdown
+    id: runner
+    attributes:
+      label: Runner
+      options:
+        - VODKA
+        - LarpCity (experimental)
+        - Other runner (experimental)
+    validations:
+      required: true
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      description: The Sammich Tuner version (top left of the window) and your runner's version.
+      placeholder: "Tuner v2.15.0, VODKA 0.7.0"
+    validations:
+      required: true
+  - type: input
+    id: hardware
+    attributes:
+      label: Graphics card, CPU and RAM
+      placeholder: "RTX 4070 Ti 12 GB, Ryzen 7 5800X3D, 32 GB"
+  - type: checkboxes
+    id: problems
+    attributes:
+      label: What did you see?
+      options:
+        - label: Crash or freeze
+        - label: Low frame rate or stutter
+        - label: Blocky or pixelated shadows, or black squares
+        - label: Flickering lights, shadows or car windows
+        - label: Things popping in and out
+        - label: Ghosting, smearing or trails
+        - label: Something else
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: Where you were, what it looked like, and what you changed before it started. Screenshots help a lot.
+    validations:
+      required: true
+  - type: textarea
+    id: tried
+    attributes:
+      label: What did you try, and did it help?
+      placeholder: "Set ray-traced lamp shadows back to default: fixed it."
