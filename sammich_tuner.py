@@ -15,7 +15,7 @@ import argparse, datetime, glob, http.server, json, os, re, secrets, shutil, soc
 import subprocess, sys, threading, time, urllib.parse, webbrowser
 
 APP = "Sammich Tuner"
-APP_VERSION = "2.19.1"
+APP_VERSION = "2.20.0"
 SCHEMA = json.loads(r'''{"schema":[{"key":"display_mode","section":"picture","label":"Window mode","desc":"Borderless: fills the whole monitor with Direct Flip and instant Alt+Tab (default). Windowed: standard movable window with a frame. Alt+Enter toggles while playing.","values":["default","borderless","windowed"],"effect":"at once","env":"LARP_DISPLAY_MODE","cat":"Display"},{"key":"first_person_fov","section":"picture","label":"First-person field of view","desc":"Base horizontal field of view in first person, at 16:9. Zooming still works.","values":["default","70","71","72","73","74","75","76","77","78","79","80","81","82","83","84","85","86","87","88","89","90","91","92","93","94","95","96","97","98","99","100","101","102","103","104","105","106","107","108","109","110","111","112","113","114","115","116","117","118","119","120"],"effect":"at once","env":null,"cat":"Display"},{"key":"panel_scale","section":"picture","label":"Performance overlay size","desc":"Size of the F9 performance overlay and its text. Large sizes shrink to fit the screen.","values":["default","75%","100%","125%","150%","200%"],"effect":"at once","env":"LARP_PANEL_SCALE","cat":"Display"},{"key":"hdr","section":"picture","label":"HDR10","desc":"HDR10 output (BT.2020 PQ). Requires Windows HDR turned on for your display; falls back cleanly to SDR otherwise.","values":["default","off","on"],"effect":"at the next start (the title queries HDR capability once at startup)","env":"LARP_HDR","cat":"Display"},{"key":"frame_rate","section":"picture","label":"Frame-rate cap","desc":"Frames a second the title aims for: the frame interval it asks for and the least step of its game clock.","values":["default","20","30","40","60"],"effect":"at once","env":"LARP_FRAME_RATE","cat":"Display"},{"key":"upscaler","section":"picture","label":"Upscaler","desc":"What upscales the picture: NVIDIA DLSS, or AMD FSR (FSR 4 on the AMD cards that have it, else FSR 3.1), in place of the title's own, which renders at two thirds of the output size (off).","values":["default","off","dlss","fsr","xess"],"effect":"at once: the title makes its renderer's resources again","env":"LARP_UPSCALER","cat":"Upscaling & frame generation"},{"key":"upscaler_mode","section":"picture","label":"Upscaler mode","desc":"Render size while DLSS or FSR upscales, each side as a part of the output's: native 1.0 (DLAA under DLSS, Native AA under FSR; Series X only, needs the most VRAM), ultra quality 0.77, quality 0.667, balanced 0.58, performance 0.5, ultra performance 0.333, to the nearest multiple of 16 pixels.","values":["default","native","ultra quality","quality","balanced","performance","ultra performance"],"effect":"at once: the title makes its renderer's resources again","env":"LARP_UPSCALER_SCALE","cat":"Upscaling & frame generation"},{"key":"upscaler_sharpening","section":"picture","label":"Upscaler sharpening","desc":"Sharpening strength for the upscaled picture (off to 1.0): runs AMD RCAS or CAS under DLSS, FSR's own RCAS under FSR, none with the title's own upscaler.","values":["default","off","0.1","0.2","0.3","0.4","0.5","0.6","0.7","0.8","0.9","1"],"effect":"at once","env":"LARP_SHARPENING","cat":"Upscaling & frame generation"},{"key":"upscaler_sharpener","section":"picture","label":"DLSS sharpener","desc":"Sharpening filter used with DLSS: AMD RCAS (anti-ringing + denoise, default) or AMD CAS (contrast-adaptive micro-contrast). Switches live.","values":["default","rcas","cas"],"effect":"at once","env":"LARP_SHARPENER","cat":"Upscaling & frame generation"},{"key":"ray_reconstruction","section":"picture","label":"Ray Reconstruction","desc":"Use DLSS to denoise ray-traced reflections and shadows. Requires nvngx_dlssd.dll. The title's spatial filters are configured at startup.","values":["default","off","on"],"effect":"at once","env":"LARP_RR","cat":"Upscaling & frame generation"},{"key":"neural_rendering","section":"picture","label":"Neural Rendering (DLSS 5)","desc":"Experimental, off by default. Redraws lighting and detail with NVIDIA's neural model. Costs fps and video memory. Needs native Windows, an upscaler, and the Neural Rendering download from VODKA's Get Runtimes (System). RTX 50 uses NVIDIA's signed runtime; RTX 20/30/40 use a hash-pinned openNR loader and NVIDIA driver 610.88+.","values":["default","off","on"],"effect":"at once","env":null,"cat":"Upscaling & frame generation"},{"key":"neural_rendering_scale","section":"picture","label":"Neural Rendering resolution","desc":"Resolution the Neural Rendering model works at. Lower takes less GPU work and less fine detail; the display resolution stays the same. Only matters with Neural Rendering on.","values":["default","100%","75%","50%"],"effect":"at once","env":null,"cat":"Upscaling & frame generation"},{"key":"frame_generation","section":"picture","label":"Frame generation","desc":"Pictures generated between the title's frames: one, two or three to each (2x to 4x; FSR is 2x; XeSS is 2x on NVIDIA/AMD and up to 4x on Intel Arc). Needs DLSS, FSR or XeSS upscaling.","values":["default","off","2x","3x","4x"],"effect":"at once","env":"LARP_FRAME_GENERATION","cat":"Upscaling & frame generation"},{"key":"frame_generator","section":"picture","label":"Frame generator","desc":"What generates the pictures between the title's frames: NVIDIA DLSS frame generation (Streamline; RTX 40/50 or MFG-Unlocker), AMD FSR (2x on any card), or Intel XeSS (2x on NVIDIA/AMD, 2x-4x on Intel Arc; libxess_fg.dll + libxell.dll in xess\\ beside vodka.exe; takes effect on restart).","values":["default","dlss","fsr","xess"],"effect":"at once","env":"LARP_FRAME_GENERATOR","cat":"Upscaling & frame generation"},{"key":"reflex","section":"picture","label":"NVIDIA Reflex","desc":"The driver starts each frame's game tick as late as the card can take the frame, so what the pad does shows sooner. Boost also holds the card at its highest clock. NVIDIA cards.","values":["default","off","on","boost"],"effect":"at once","env":"LARP_REFLEX","cat":"Upscaling & frame generation"},{"key":"frame_warp","section":"picture","label":"Reflex 2 Frame Warp (experimental)","desc":"Experimental, off by default. Warps each finished frame to your latest camera aim right before it's shown, for lower input lag; the HUD isn't warped. Needs nvngx_latewarp.dll in VODKA's dlss\\ or streamline\\ folder (not bundled). Best in first person at high fps without frame generation.","values":["default","off","on"],"effect":"at once","env":null,"cat":"Upscaling & frame generation"},{"key":"texture_detail","section":"picture","label":"Texture detail","desc":"Streamed textures one or two levels coarser than the title asks for, at every distance: each level down takes about three quarters off the nearest textures' memory on the card. For a card whose memory fills (the VRAM row of the panel, F9).","values":["default","full","1 level down","2 levels down"],"effect":"at once","env":"LARP_TEXTURE_DETAIL","cat":"Textures & streaming"},{"key":"depth_of_field","section":"picture","label":"Depth of field","desc":"Experimental. Off: no depth-of-field blur, everything stays in focus.","values":["default","off","on"],"effect":"at the next start (the title's shaders are translated with it once, at start)","env":"LARP_DEPTH_OF_FIELD","cat":"Screen effects"},{"key":"first_person","section":"picture","label":"First-person view","desc":"Switches to the character's view on foot and while driving. F7 also toggles it. Game build 1.0.2.1 only.","values":["default","off","on"],"effect":"at once","env":"LARP_FIRST_PERSON","cat":"World & CPU load"},{"key":"vignette","section":"picture","label":"Vignette","desc":"Experimental. Off: the corners of the picture are not darkened (the final pass runs a little slower).","values":["default","off","on"],"effect":"at the next start (the title's shaders are translated with it once, at start)","env":"LARP_VIGNETTE","cat":"Screen effects"},{"key":"aim_vignette","section":"picture","label":"Aim and speed vignette","desc":"Experimental, game build 1.0.2.1 only. Off: no dark vignette when aiming or moving fast; the exposure then stays as it is too.","values":["default","off","on"],"effect":"at the next start (the title's code is patched for it once, before it runs)","env":"LARP_AIM_VIGNETTE","cat":"Screen effects"},{"key":"dark_edges","section":"picture","label":"Dark screen edges","desc":"Experimental, partial: if square blocks show, turn it back on. Off: the top, bottom and sides are not darkened.","values":["default","off","on"],"effect":"at the next start (the title's shaders are translated with it once, at start)","env":"LARP_DARK_EDGES","cat":"Screen effects"},{"key":"heat_haze","section":"picture","label":"Heat haze","desc":"Experimental. Off: skips heat shimmer distortion while keeping sky and atmosphere intact.","values":["default","off","on"],"effect":"at the next start (the title's shaders are translated with it once, at start)","env":"LARP_HEAT_HAZE","cat":"Screen effects"},{"key":"draw_scale","section":"picture","label":"Draw distance scale","desc":"Scales object and grass detail distances and raises small-object culling below 100% to cut CPU draw calls live.","values":["default","20%","30%","40%","50%","60%","70%","80%","90%","100%","125%","150%"],"effect":"at once","env":"LARP_DRAW_SCALE","cat":"World & CPU load"},{"key":"crowd_density","section":"picture","label":"Crowd density","desc":"Scales ambient pedestrian and scenario spawn density live (0% to 150%) to cut CPU AI and draw load (1.0.2.1).","values":["default","0%","10%","25%","40%","50%","65%","75%","85%","100%","125%","150%"],"effect":"at once","env":"LARP_CROWD_DENSITY","cat":"World & CPU load"},{"key":"traffic_density","section":"picture","label":"Traffic density","desc":"Scales road and parked vehicle spawn density live (0% to 150%) to cut CPU simulation and draw load (1.0.2.1).","values":["default","0%","10%","25%","40%","50%","65%","75%","85%","100%","125%","150%"],"effect":"at once","env":"LARP_TRAFFIC_DENSITY","cat":"World & CPU load"},{"key":"scaling_mode","section":"picture","label":"Render scale (title's)","desc":"The title's own render size as a part of the output size; while DLSS or FSR upscales its size is used instead.","values":["default","1/1","1/2","2/3","3/4","4/5","5/6","7/8","9/10","11/12","14/15","29/30"],"effect":"at once: the title makes its renderer's resources again","env":null,"cat":"Upscaling & frame generation"},{"key":"taa","section":"picture","label":"Temporal anti-aliasing","desc":"The title's temporal anti-aliasing: 0 turns it off, above 0 on (1 is the title's default).","values":["default","0","1","2"],"effect":"at once: the title makes its renderer's resources again","env":null,"cat":"Upscaling & frame generation"},{"key":"motion_blur","section":"picture","label":"Motion blur","desc":"The title's motion blur.","values":["default","off","on"],"effect":"at once: the title makes its renderer's resources again","env":null,"cat":"Screen effects"},{"key":"motion_blur_limit","section":"picture","label":"Motion blur limit","desc":"Longest blur, the limit of the motion blur's length (the title's default is 16).","values":["default","4","8","12","16","24","32"],"effect":"at once","env":null,"cat":"Screen effects"},{"key":"motion_blur_scale","section":"picture","label":"Motion blur scale","desc":"Strength of the motion blur, a factor on its length (the title's default is 1).","values":["default","0.25","0.5","0.75","1","1.5","2"],"effect":"at once","env":null,"cat":"Screen effects"},{"key":"gamma","section":"picture","label":"Gamma","desc":"The picture's gamma, 2.4 at the title's default of 15 (gamma x 0.0533 + 1.6).","values":["default","0","1","2","3","4","5","6","7","8","9","10","11","12","13","14","15","16","17","18","19","20","21","22","23","24","25","26","27","28","29","30"],"effect":"at once","env":null,"cat":"Display"},{"key":"sync_interval","section":"picture","label":"Sync interval","desc":"Display refreshes a frame; it sets the frame rate only while the frame-rate cap is 0.","values":["default","1","2","3","4"],"effect":"at once: the title makes its renderer's resources again","env":null,"cat":"Display"},{"key":"desired_fps","section":"untested","label":"Desired frame rate","desc":"A frame rate the title keeps beside the cap; no reader of it was found.","values":["default","30","40","60"],"effect":"at once","env":null,"cat":"World & CPU load"},{"key":"directional_shadow_quality","section":"untested","label":"Sun shadow quality","desc":"Quality of the sun's shadows.","values":["default","low","medium","high","ultra"],"effect":"at once: the title makes its renderer's resources again","env":null,"cat":"Lighting & shadows"},{"key":"global_illumination_quality","section":"untested","label":"Global illumination quality","desc":"Quality of the global illumination.","values":["default","low","medium","high","ultra"],"effect":"at once: the title makes its renderer's resources again","env":null,"cat":"Lighting & shadows"},{"key":"graphics_quality_preset","section":"untested","label":"Graphics quality preset","desc":"The title's graphics preset number; no reader of it was found.","values":["default","0","1","2","3"],"effect":"at once","env":null,"cat":"World & CPU load"},{"key":"lighting_quality","section":"untested","label":"Lighting quality","desc":"Quality of the lighting.","values":["default","low","medium","high","ultra"],"effect":"at once","env":null,"cat":"Lighting & shadows"},{"key":"local_shadow_quality","section":"untested","label":"Local shadow quality","desc":"Quality of the shadows of local lights.","values":["default","low","medium","high","ultra"],"effect":"at once: the title makes its renderer's resources again","env":null,"cat":"Lighting & shadows"},{"key":"mirror_quality","section":"untested","label":"Mirror quality","desc":"Quality of mirror reflections.","values":["default","low","medium","high","ultra"],"effect":"at once: the title makes its renderer's resources again","env":null,"cat":"Ray tracing & reflections"},{"key":"particle_quality","section":"untested","label":"Particle quality","desc":"Quality of particles.","values":["default","low","medium","high","ultra"],"effect":"at once","env":null,"cat":"Water, fog & particles"},{"key":"reflection_quality","section":"untested","label":"Reflection quality","desc":"Quality of reflections.","values":["default","low","medium","high","ultra"],"effect":"at once: the title makes its renderer's resources again","env":null,"cat":"Ray tracing & reflections"},{"key":"subsurface_scatter_quality","section":"untested","label":"Subsurface scattering","desc":"Quality of subsurface scattering (skin and the like).","values":["default","low","medium","high","ultra"],"effect":"at once: the title makes its renderer's resources again","env":null,"cat":"Lighting & shadows"},{"key":"tessellation","section":"untested","label":"Tessellation","desc":"Tessellation level.","values":["default","low","medium","high","ultra"],"effect":"at once","env":null,"cat":"Detail & distance"},{"key":"texture_quality","section":"untested","label":"Texture quality","desc":"Texture quality; no reader of it was found.","values":["default","low","medium","high","ultra"],"effect":"at once","env":null,"cat":"Textures & streaming"},{"key":"volumetrics_quality","section":"untested","label":"Volumetrics quality","desc":"Quality of volumetric effects (fog, light shafts).","values":["default","low","medium","high","ultra"],"effect":"at once","env":null,"cat":"Water, fog & particles"},{"key":"water_quality","section":"untested","label":"Water quality","desc":"Quality of water.","values":["default","low","medium","high","ultra"],"effect":"at once","env":null,"cat":"Water, fog & particles"},{"key":"async_compute_enabled","section":"untested","label":"Asynchronous compute","desc":"Lets the title run work on its asynchronous compute queue.","values":["default","off","on"],"effect":"at once","env":null,"cat":"Engine internals"},{"key":"alpha_transmission","section":"untested","label":"Light through thin surfaces","desc":"Quality of light through thin surfaces (leaves, cloth).","values":["default","low","medium","high","ultra"],"effect":"at once","env":null,"cat":"Lighting & shadows"},{"key":"bvh_quality","section":"untested","label":"Ray-tracing structure quality","desc":"Quality of the ray-tracing structures.","values":["default","low","medium","high","ultra"],"effect":"at once","env":null,"cat":"Ray tracing & reflections"},{"key":"damage_models_enabled","section":"untested","label":"Damage models","desc":"Damage models of vehicles and objects.","values":["default","off","on"],"effect":"at once","env":null,"cat":"World & CPU load"},{"key":"decal_quality","section":"untested","label":"Decal quality","desc":"Quality of decals.","values":["default","low","medium","high","ultra"],"effect":"at once","env":null,"cat":"Detail & distance"},{"key":"decoration_resolution_shift","section":"untested","label":"Decoration texture shift","desc":"Resolution of decoration textures, as a power-of-two shift down.","values":["default","0","1","2","3"],"effect":"at once: the title makes its renderer's resources again","env":null,"cat":"Textures & streaming"},{"key":"deepsurface_quality","section":"untested","label":"Deep surface quality","desc":"Quality of deep surfaces (snow, mud, sand that deforms).","values":["default","low","medium","high","ultra"],"effect":"at once: the title makes its renderer's resources again","env":null,"cat":"Detail & distance"},{"key":"directional_screen_space_shadow_quality","section":"untested","label":"Sun screen-space shadows","desc":"Quality of the sun's screen-space shadows.","values":["default","0","1","2","3"],"effect":"at once","env":null,"cat":"Lighting & shadows"},{"key":"fur_display_quality","section":"untested","label":"Fur display quality","desc":"Quality of fur.","values":["default","low","medium","high","ultra"],"effect":"at once","env":null,"cat":"Detail & distance"},{"key":"grass_lod","section":"untested","label":"Grass detail distance","desc":"Distance scale of grass detail.","values":["default","0.25","0.5","0.75","1","1.5","2","4"],"effect":"at once","env":null,"cat":"Detail & distance"},{"key":"hair_gpu_memory_budget","section":"untested","label":"Hair memory budget","desc":"Memory budget of hair on the card.","values":["default","low","medium","high","ultra"],"effect":"at once","env":null,"cat":"Detail & distance"},{"key":"hair_simulation_quality","section":"untested","label":"Hair simulation quality","desc":"Quality of the hair simulation.","values":["default","low","medium","high","ultra"],"effect":"at once","env":null,"cat":"Detail & distance"},{"key":"lod_scale","section":"untested","label":"Object detail distance","desc":"Distance scale of object detail.","values":["default","0.25","0.5","0.75","1","1.5","2","4"],"effect":"at once","env":null,"cat":"Detail & distance"},{"key":"tex_lod_scale_global","section":"untested","label":"Texture distance, all","desc":"Texture detail distance scale, all textures.","values":["default","0.25","0.5","0.75","1","1.5","2","4"],"effect":"at once","env":null,"cat":"Textures & streaming"},{"key":"tex_lod_scale_mat_high","section":"untested","label":"Texture distance, high mat","desc":"Texture detail distance scale, high-detail materials.","values":["default","0.0625","0.125","0.1875","0.25","0.375","0.5","1"],"effect":"at once","env":null,"cat":"Textures & streaming"},{"key":"tex_lod_scale_mat_med","section":"untested","label":"Texture distance, medium mat","desc":"Texture detail distance scale, medium-detail materials.","values":["default","0.125","0.25","0.375","0.5","0.75","1","2"],"effect":"at once","env":null,"cat":"Textures & streaming"},{"key":"tex_lod_scale_mat_low","section":"untested","label":"Texture distance, low mat","desc":"Texture detail distance scale, low-detail materials.","values":["default","0.25","0.5","0.75","1","1.5","2","4"],"effect":"at once","env":null,"cat":"Textures & streaming"},{"key":"tex_lod_scale_buildings","section":"untested","label":"Texture distance, buildings","desc":"Texture detail distance scale, buildings.","values":["default","0.25","0.5","0.75","1","1.5","2","4"],"effect":"at once","env":null,"cat":"Textures & streaming"},{"key":"tex_lod_scale_objects","section":"untested","label":"Texture distance, objects","desc":"Texture detail distance scale, objects.","values":["default","0.25","0.5","0.75","1","1.5","2","4"],"effect":"at once","env":null,"cat":"Textures & streaming"},{"key":"tex_lod_scale_hd","section":"untested","label":"Texture distance, HD models","desc":"Texture detail distance scale, high-detail models.","values":["default","0.25","0.5","0.75","1","1.5","2","4"],"effect":"at once","env":null,"cat":"Textures & streaming"},{"key":"tex_lod_scale_orphan_hd","section":"untested","label":"Texture distance, lone HD","desc":"Texture detail distance scale, high-detail models without a parent.","values":["default","0.25","0.5","0.75","1","1.5","2","4"],"effect":"at once","env":null,"cat":"Textures & streaming"},{"key":"tex_lod_scale_lod","section":"untested","label":"Texture distance, distant","desc":"Texture detail distance scale, distant models.","values":["default","0.5","1","1.5","2","3","4","8"],"effect":"at once","env":null,"cat":"Textures & streaming"},{"key":"tex_lod_scale_slod1","section":"untested","label":"Texture distance, far 1","desc":"Texture detail distance scale, far models, level 1.","values":["default","1","2","3","4","6","8","16"],"effect":"at once","env":null,"cat":"Textures & streaming"},{"key":"tex_lod_scale_slod2","section":"untested","label":"Texture distance, far 2","desc":"Texture detail distance scale, far models, level 2.","values":["default","2","4","6","8","12","16","32"],"effect":"at once","env":null,"cat":"Textures & streaming"},{"key":"tex_lod_scale_slod3","section":"untested","label":"Texture distance, far 3","desc":"Texture detail distance scale, far models, level 3.","values":["default","4","8","12","16","24","32","64"],"effect":"at once","env":null,"cat":"Textures & streaming"},{"key":"tex_lod_scale_slod4","section":"untested","label":"Texture distance, far 4","desc":"Texture detail distance scale, far models, level 4.","values":["default","8","16","24","32","48","64","128"],"effect":"at once","env":null,"cat":"Textures & streaming"},{"key":"small_cull_threshold","section":"untested","label":"Small object cull size","desc":"Size under which small objects are not drawn.","values":["default","0","0.5","1","2","4"],"effect":"at once","env":null,"cat":"Detail & distance"},{"key":"max_tex_upgrades_per_frame","section":"untested","label":"Texture upgrades a frame","desc":"Texture detail upgrades the streamer makes a frame at most.","values":["default","1","2","5","10","20","40"],"effect":"at once","env":null,"cat":"Textures & streaming"},{"key":"texture_streaming_quality","section":"untested","label":"Texture streaming quality","desc":"Quality of texture streaming.","values":["default","low","medium","high","ultra"],"effect":"at once","env":null,"cat":"Textures & streaming"},{"key":"lens_flares_screen_res_div_exponent","section":"untested","label":"Lens flare resolution shift","desc":"Resolution of lens flares, as a power-of-two division of the screen.","values":["default","0","1","2","3","4"],"effect":"at once","env":null,"cat":"Screen effects"},{"key":"ped_max_texture_quality","section":"untested","label":"People texture limit","desc":"Highest texture quality of people.","values":["default","low","medium","high","ultra"],"effect":"at once","env":null,"cat":"Textures & streaming"},{"key":"ped_prop_max_texture_quality","section":"untested","label":"People props texture limit","desc":"Highest texture quality of people's props.","values":["default","low","medium","high","ultra"],"effect":"at once","env":null,"cat":"Textures & streaming"},{"key":"pom_quality","section":"untested","label":"Parallax occlusion quality","desc":"Quality of parallax occlusion mapping.","values":["default","low","medium","high","ultra"],"effect":"at once","env":null,"cat":"Detail & distance"},{"key":"rt_directional_shadows","section":"untested","label":"Ray-traced sun shadows","desc":"Ray-traced shadows of the sun.","values":["default","low","medium","high","ultra"],"effect":"at once","env":null,"cat":"Ray tracing & reflections"},{"key":"rt_local_shadows","section":"untested","label":"Ray-traced local shadows","desc":"Ray-traced shadows of local lights.","values":["default","low","medium","high","ultra"],"effect":"at once","env":null,"cat":"Ray tracing & reflections"},{"key":"rt_lod_light_shadows","section":"untested","label":"Ray-traced distant lights","desc":"Ray-traced shadows of distant lights.","values":["default","off","on"],"effect":"at once","env":null,"cat":"Ray tracing & reflections"},{"key":"rt_dynamic_shadows","section":"untested","label":"Ray-traced moving shadows","desc":"Ray-traced shadows of moving objects.","values":["default","off","on"],"effect":"at once","env":null,"cat":"Ray tracing & reflections"},{"key":"shadow_alpha_shadow_quality","section":"untested","label":"See-through shadow quality","desc":"Quality of shadows of see-through surfaces.","values":["default","low","medium","high","ultra"],"effect":"at once","env":null,"cat":"Lighting & shadows"},{"key":"shadow_alpha_tinted_shadows","section":"untested","label":"Tinted see-through shadows","desc":"Tinted shadows of see-through surfaces.","values":["default","off","on"],"effect":"at once","env":null,"cat":"Lighting & shadows"},{"key":"shadow_grass_shadows","section":"untested","label":"Grass shadows","desc":"Quality of grass shadows.","values":["default","low","medium","high","ultra"],"effect":"at once","env":null,"cat":"Lighting & shadows"},{"key":"shadow_long_shadows","section":"untested","label":"Long shadows","desc":"Long shadows.","values":["default","off","on"],"effect":"at once","env":null,"cat":"Lighting & shadows"},{"key":"shadow_particle_shadows","section":"untested","label":"Particle shadows","desc":"Shadows of particles.","values":["default","off","on"],"effect":"at once","env":null,"cat":"Lighting & shadows"},{"key":"shadow_soft_shadows","section":"untested","label":"Soft shadows","desc":"Soft shadows.","values":["default","low","medium","high","ultra"],"effect":"at once: the title makes its renderer's resources again","env":null,"cat":"Lighting & shadows"},{"key":"sharpen_intensity","section":"untested","label":"Sharpening strength (adv.)","desc":"A second sharpening strength, of the advanced part; no reader of it was found.","values":["default","0","0.25","0.5","0.75","1","1.25","1.5","2"],"effect":"at once","env":null,"cat":"Screen effects"},{"key":"ssro_sample_count","section":"untested","label":"Screen-space samples","desc":"Samples of the screen-space reflection and occlusion.","values":["default","1","2","4","8"],"effect":"at once","env":null,"cat":"Lighting & shadows"},{"key":"transfer_queues_enabled","section":"untested","label":"Transfer queues","desc":"Lets the title use its transfer queues.","values":["default","off","on"],"effect":"at once","env":null,"cat":"Engine internals"},{"key":"tree_quality","section":"untested","label":"Tree quality","desc":"Quality of trees.","values":["default","low","medium","high","ultra"],"effect":"at once","env":null,"cat":"Detail & distance"},{"key":"tree_tessellation_enabled","section":"untested","label":"Tree tessellation","desc":"Tessellation of trees.","values":["default","off","on"],"effect":"at once","env":null,"cat":"Detail & distance"},{"key":"imposter_quality","section":"untested","label":"Imposter quality","desc":"Quality of imposters (flat stand-ins for distant objects).","values":["default","low","medium","high","ultra"],"effect":"at once","env":null,"cat":"Detail & distance"},{"key":"vehicle_lod_bias","section":"untested","label":"Vehicle detail bias","desc":"Detail bias of vehicles.","values":["default","-1","-0.5","0","0.5","1"],"effect":"at once","env":null,"cat":"Detail & distance"},{"key":"vehicle_max_texture_quality","section":"untested","label":"Vehicle texture limit","desc":"Highest texture quality of vehicles.","values":["default","low","medium","high","ultra"],"effect":"at once","env":null,"cat":"Textures & streaming"},{"key":"vehicle_hd_count","section":"untested","label":"High-detail vehicles","desc":"Vehicles in high detail at once.","values":["default","0","1","2","3","4","6","8"],"effect":"at once","env":null,"cat":"Detail & distance"},{"key":"volumetrics_lighting_quality","section":"untested","label":"Volumetric lighting quality","desc":"Quality of the lighting of volumetric effects.","values":["default","low","medium","high","ultra"],"effect":"at once: the title makes its renderer's resources again","env":null,"cat":"Water, fog & particles"},{"key":"volumetrics_raymarch_resolution_unclamped","section":"untested","label":"Volumetric full resolution","desc":"Ray marching of volumetric effects at an unclamped resolution.","values":["default","off","on"],"effect":"at once: the title makes its renderer's resources again","env":null,"cat":"Water, fog & particles"},{"key":"water_lighting_quality","section":"untested","label":"Water lighting quality","desc":"Quality of the lighting of water.","values":["default","low","medium","high","ultra"],"effect":"at once: the title makes its renderer's resources again","env":null,"cat":"Water, fog & particles"},{"key":"water_reflection_res_x","section":"untested","label":"Water reflection width","desc":"Width of the water reflection.","values":["default","256","512","1024","2048"],"effect":"at once","env":null,"cat":"Water, fog & particles"},{"key":"water_reflection_res_y","section":"untested","label":"Water reflection height","desc":"Height of the water reflection.","values":["default","128","256","512","1024"],"effect":"at once","env":null,"cat":"Water, fog & particles"},{"key":"water_reflection_ssr","section":"untested","label":"Water screen-space reflection","desc":"Screen-space reflections on water.","values":["default","off","on"],"effect":"at once","env":null,"cat":"Water, fog & particles"},{"key":"water_simulation_quality","section":"untested","label":"Water simulation quality","desc":"Quality of the water simulation.","values":["default","low","medium","high","ultra"],"effect":"at once: the title makes its renderer's resources again","env":null,"cat":"Water, fog & particles"},{"key":"water_surface_wave_sim_quality","section":"untested","label":"Water wave simulation","desc":"Quality of the water surface wave simulation.","values":["default","low","medium","high","ultra"],"effect":"at once","env":null,"cat":"Water, fog & particles"},{"key":"water_tessellation_quality","section":"untested","label":"Water tessellation","desc":"Tessellation of water.","values":["default","low","medium","high","ultra"],"effect":"at once","env":null,"cat":"Water, fog & particles"},{"key":"weapon_max_texture_quality","section":"untested","label":"Weapon texture limit","desc":"Highest texture quality of weapons.","values":["default","low","medium","high","ultra"],"effect":"at once","env":null,"cat":"Textures & streaming"},{"key":"world_height_shadow_quality","section":"untested","label":"Height-map shadow quality","desc":"Quality of the world height-map shadows.","values":["default","0","1","2","3"],"effect":"at once","env":null,"cat":"Lighting & shadows"},{"key":"map_msaa","section":"untested","label":"Map multisampling","desc":"Multisampling of the map.","values":["default","off","on"],"effect":"at once","env":null,"cat":"Detail & distance"},{"key":"vrs_enabled","section":"untested","label":"Variable-rate shading","desc":"Variable-rate shading.","values":["default","off","on"],"effect":"at once","env":null,"cat":"Lighting & shadows"},{"key":"timecycle_quality","section":"untested","label":"Time-of-day quality","desc":"Quality of the time-of-day effects.","values":["default","low","medium","high","ultra"],"effect":"at once","env":null,"cat":"Lighting & shadows"},{"key":"manual_mip_bias","section":"untested","label":"Texture level bias","desc":"Texture level bias added by hand (below 0 sharper, above 0 blurrier).","values":["default","-2","-1","-0.5","0","0.5","1"],"effect":"at once","env":null,"cat":"Textures & streaming"}],"categories":["Display","Upscaling & frame generation","Screen effects","World & CPU load","Textures & streaming","Detail & distance","Lighting & shadows","Ray tracing & reflections","Water, fog & particles","Engine internals"]}''')
 UI_HTML = r'''<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><title>Sammich Tuner</title>
@@ -486,8 +486,24 @@ function navbar(){
   chips();
 }
 function go(v){view=v;render();window.scrollTo(0,0);maybeTabTour();if(v==="driver")drvRefresh(true)}
+function compatBanner(){
+  const c=S.compat; if(!c||!c.version)return"";
+  const lab=k=>(c.labels&&c.labels[k])||((S.schema||[]).find(s=>s.key===k)||{}).label||k;
+  const logsBad=c.logs&&!c.logs.ok;
+  if(c.seen&&!logsBad)return"";
+  const close=`<button class="btn small" style="margin-left:auto" onclick="api('/api/compat/seen',{});S.compat.seen=1;render()">Got it</button>`;
+  if(logsBad) return`<div class="banner" style="border-color:var(--bad);display:flex;gap:10px;align-items:center"><div><b>⚠️ VODKA ${esc(c.version)}: your first session couldn't be fully read.</b> The tuner found no ${c.logs.missing.map(esc).join(" or ")} data in the log, so session results and Auto may be off until Sammich Tuner is updated. Use <b>📤 Share report</b> so it can be fixed.</div>${close}</div>`;
+  if(c.status==="unchecked") return"";
+  if(c.status==="ok") return`<div class="banner" style="border-color:var(--ok);display:flex;gap:10px;align-items:center"><div>✅ <b>Checked VODKA ${esc(c.version)}:</b> Sammich Tuner knows all ${c.total} of its settings.${c.logs&&c.logs.ok?" Your first session on it read fine too.":" It'll also check your first session on it."}</div>${close}</div>`;
+  const bits=[];
+  if((c.added||[]).length)bits.push(`<b>${c.added.length} new setting${c.added.length>1?"s":""}</b>: ${c.added.map(a=>esc(a.label)).join(", ")}. They're on the Tune tab under <b>New in your version</b>. Auto won't change them until the tuner is updated to understand them.`);
+  if(Object.keys(c.changed||{}).length)bits.push(`New choices for ${Object.keys(c.changed).map(k=>"<b>"+esc(lab(k))+"</b>").join(", ")}, now offered on the Tune tab.`);
+  if((c.gone||[]).length)bits.push(`${c.gone.length} setting${c.gone.length>1?"s":""} no longer exist${c.gone.length>1?"":"s"} in VODKA and ${c.gone.length>1?"are":"is"} hidden: ${c.gone.map(k=>esc(lab(k))).join(", ")}.`);
+  return`<div class="banner" style="border-color:var(--acc);display:flex;gap:10px;align-items:flex-start"><div>🆕 <b>Checked VODKA ${esc(c.version)}</b> against Sammich Tuner:<ul style="margin:4px 0 0;padding-left:18px">${bits.map(x=>"<li>"+x+"</li>").join("")}</ul>${c.logs?"":`<div class="muted" style="font-size:12px;margin-top:4px">It'll also check that your first session on ${esc(c.version)} can be read.</div>`}</div>${close}</div>`;
+}
 function banners(){
   const b=[];
+  {const cb=compatBanner(); if(cb)b.push(cb);}
   if(!IS_VODKA()) b.push(`<div class="banner" style="border-color:#7a5a1a;background:#2a2312"><b>⚠️ Experimental runner.</b> Sammich Tuner is built around VODKA, where it works best. With ${esc(RN())} it can read and change settings, but it has only had quick trials to confirm that, not regular testing, so issues are unknown. Advice, Auto preset decisions and problem fixes may be off or have no effect. Use at your own discretion; your settings file is still backed up before every change.</div>`);
   const AU=S.app_update;
   if(AU&&AU.available) b.push(`<div class="banner info" style="display:flex;align-items:center;gap:10px"><span style="flex:1"><img src="/icon.png" width="16" style="vertical-align:-3px"> Sammich Tuner <b>v${esc(AU.latest)}</b> is out${AU.notes.length?`: ${esc(AU.notes.slice(0,3).join(", "))}${AU.notes.length>3?"…":""}`:""}.</span><button class="btn small primary" onclick="installUpdate()">Update</button></div>`);
@@ -549,6 +565,8 @@ function tune(){
     const fr=cur("frame_rate"),fg=cur("frame_generation");
     calc=`<div class="calc">${rr&&rr.w?`Render <b>${rr.w}×${rr.h}</b> → output <b>${rr.o[0]}×${rr.o[1]}</b> (${esc(rr.txt)}) · `:""}Frame cap <b>${esc(fr)}</b>${FGON()&&UPS()?` · frame generation <b>${fg}</b>${isDef(fr)?"":` → up to <b>${fr*fg[0]}</b> fps shown`}`:""}${S.launcher.dlssPreset?` · DLSS preset <b>${esc(S.launcher.dlssPreset)}</b> (launcher)`:""}</div>`}
   return banners()+`<div class="layout"><aside><div class="tools"><input type="search" placeholder="Search all ${S.schema.length} settings" value="${esc(q)}" oninput="q=this.value;autoJust=null;render();this.focus();this.setSelectionRange(this.value.length,this.value.length)" id="srch"></div>${side}
+   <div class="card" style="margin-top:12px;padding:10px"><div class="title" style="font-size:13px">📋 Settings codes</div><div class="desc" style="font-size:12px;margin:2px 0 8px">Share your setup as a short code, or load a friend's.</div>
+    <div style="display:flex;flex-direction:column;gap:6px"><button class="btn small" onclick="presetCopy()">Copy my settings code</button><button class="btn small" onclick="presetPaste()">Paste a code…</button></div></div>
    <div class="legend" style="margin-top:14px;flex-direction:column;gap:3px"><span><span class="sev bad">bad</span>won't work / overridden</span><span><span class="sev risk">risk</span>known crash or breakage path</span><span><span class="sev caution">caution</span>likely visual or perf cost</span><span><span class="sev none">no effect</span>ignored with your other settings</span><span><span class="sev yours">yours</span>from your logs and notes</span></div></aside>
    <section>${autoJust?`<div class="banner info" style="display:flex;align-items:center;gap:10px"><span style="flex:1">Auto preset just changed these <b>${autoJust.length}</b> setting${autoJust.length>1?"s":""}. They're saved to ${esc(RN())}'s files${S.processes.game?"; the game picks them up (and its F10 menu shows them) after a restart":""}.</span><button class="btn small" onclick="autoJust=null;render()">Show all settings</button></div>`:""}
    <div class="secthead"><h2>${autoJust?"Changed by Auto preset":q?"Search: "+esc(q):esc(cat)}</h2><span class="muted">${cat&&IMPACT[cat]&&!q?"mostly affects "+IMPACT[cat]:""}</span><div class="spacer"></div>
@@ -572,6 +590,44 @@ const fmtD=s=>s==null?"?":s<90?Math.round(s)+" s":Math.round(s/60)+" min";
 const CAUSE={prep_ms:"CPU preparing the frame",thin_wait_ms:"CPU: waiting on the translator threads",gpu_wait_ms:"waiting on the GPU",present_ms:"presenting",dlssfg_ms:"frame generation",pre_prep_ms:"CPU: before prep",reflex_ms:"Reflex pacing",heapfeed_ms:"memory uploads",pso_wait_ms:"shader compiling",frame_wait_ms:"waiting for the frame",
   cpu:"CPU-side",gpu:"GPU-side",memory:"memory uploads",other:"game thread / Windows",compile:"shader compile"};
 function resolved(c){return c.kind==="setup"&&S.runtimes.d3d12_mtime&&S.runtimes.d3d12_mtime>c.time&&S.runs.some(r=>r.kind==="Play"&&r.start>c.time&&r.settings)&&/887E0003|SDK version/i.test((c.inner||"")+c.said.join(" ")+c.why)}
+let cmpPick=[];
+function cmpToggle(t){cmpPick=cmpPick.includes(t)?cmpPick.filter(x=>x!==t):[...cmpPick,t].slice(-2);render()}
+async function cmpShow(){
+  const r=await api("/api/compare",{a:cmpPick[0],b:cmpPick[1]});
+  if(!r.ok){toast(r.error||"Couldn't compare");return}
+  const A=r.a,B=r.b, n=v=>v==null?null:Number(v);
+  // better = green, worse = red; "higher" says which direction is good
+  const cell=(va,vb,fmt,higher)=>{const a=n(va),b=n(vb);let ca="",cb="";
+    if(a!=null&&b!=null&&a!==b){const bWins=higher?b>a:b<a;cb=bWins?"var(--ok)":"var(--bad)"}
+    const d=a!=null&&b!=null&&a!==b?b-a:null;
+    return`<td>${a==null?"–":fmt(a)}</td><td style="color:${cb};font-weight:${cb?600:400}">${b==null?"–":fmt(b)}</td><td style="color:${cb}">${d==null?"":(d>0?"+":"−")+fmt(Math.abs(d))}</td>`};
+  const f0=x=>x.toFixed(0), f1=x=>(Math.round(x*10)/10).toString(), pct=x=>f0(x)+"%";
+  const mix=m=>Object.entries(m||{}).sort((a,b)=>b[1]-a[1]).map(([k,v])=>`${v} ${k}`).join(", ")||"–";
+  const capT=x=>`${x.cap??"–"}${x.frame_gen&&!["default","off"].includes(x.frame_gen)?` (+${esc(x.frame_gen)} FG)`:""}`;
+  const verd=x=>`<span class="sev ${({good:"ok",crash:"bad",vram:"bad",stream:"risk",stutter:"risk",slow:"caution",short:"none"})[x.verdict]||"none"}">${esc(x.verdict_name)}</span>`;
+  const rows=[["Length",`<td>${A.minutes} min</td><td>${B.minutes} min</td><td></td>`],
+   ["Result",`<td>${verd(A)}</td><td>${verd(B)}</td><td></td>`],
+   ["FPS cap used",`<td>${capT(A)}</td><td>${capT(B)}</td><td></td>`],
+   ["Real fps, median",cell(A.fps_median,B.fps_median,f0,true)],
+   ["Real fps, low",cell(A.fps_low,B.fps_low,f0,true)],
+   ["Stutters per minute",cell(A.hitches_per_min,B.hitches_per_min,f1,false)],
+   ["Worst stutter",cell(A.worst_ms,B.worst_ms,x=>f0(x)+" ms",false)],
+   ["Video memory used",cell(A.vram_pct,B.vram_pct,pct,false)],
+   ["Textures thrown out",cell(A.texture_drops,B.texture_drops,x=>Math.round(x).toLocaleString(),false)],
+   ["Stutter causes",`<td>${esc(mix(A.hitch_mix))}</td><td>${esc(mix(B.hitch_mix))}</td><td></td>`]];
+  const diff=r.diff.length?`<table style="width:100%"><tr><th>Setting</th><th>Earlier</th><th>Later</th></tr>${r.diff.map(d=>`<tr><td>${esc(d.label)}</td><td class="mono">${esc(d.a)}</td><td class="mono">${esc(d.b)}</td></tr>`).join("")}</table>`:`<div class="muted">Same settings in both sessions, so any difference comes from where you played or how long.</div>`;
+  const warn=[];
+  if(r.short.length)warn.push("One of these sessions is under 5 minutes, so its numbers are rough.");
+  if(r.diff.length>3)warn.push(`${r.diff.length} settings changed between these sessions, so it's hard to say which one made the difference. Changing one thing at a time gives clearer answers.`);
+  $("#modal").innerHTML=`<div class="modal" onclick="if(event.target===this)closeModal()"><div class="box" style="max-width:820px">
+   <h2 style="margin-top:0">📊 Compare sessions</h2>
+   <table style="width:100%"><tr><th></th><th>Earlier<div class="muted" style="font-weight:400">${fmtT(A.start)}</div></th><th>Later<div class="muted" style="font-weight:400">${fmtT(B.start)}</div></th><th>Change</th></tr>
+   ${rows.map(([k,c])=>`<tr><td>${k}</td>${c}</tr>`).join("")}</table>
+   <div class="muted" style="font-size:12px;margin:4px 0 12px">Green is better, red is worse. Play the same kind of stretch (e.g. the same drive) for fair numbers.</div>
+   ${warn.map(w=>`<div class="iss caution" style="margin-bottom:6px"><span class="sev caution">note</span>${esc(w)}</div>`).join("")}
+   <h3 style="margin:14px 0 6px">Settings that differed</h3>${diff}
+   <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:14px"><button class="btn" onclick="closeModal()">Close</button></div></div></div>`;
+}
 function logs(){
   const plays=S.runs.filter(r=>r.kind==="Play");
   let prev=null;
@@ -586,7 +642,8 @@ function logs(){
     }
     const causes=Object.entries(r.hitch_causes||{}).sort((a,b)=>b[1]-a[1]).slice(0,2).map(([k,n])=>`${n}× ${CAUSE[k]||k}`).join(", ");
     const bad=r.exit&&r.exit!=="0"&&!/^0x0+$/.test(r.exit);
-    return `<tr><td>${fmtT(r.start)}<div class="muted">${esc(r.kind)} · ${fmtD(r.duration_s)}</div></td>
+    const canCmp=r.kind==="Play"&&r.settings;
+    return `<tr><td style="text-align:center">${canCmp?`<input type="checkbox" title="Pick two sessions to compare" ${cmpPick.includes(r.start)?"checked":""} onchange="cmpToggle(${r.start})">`:""}</td><td>${fmtT(r.start)}<div class="muted">${esc(r.kind)} · ${fmtD(r.duration_s)}</div></td>
      <td>${bad?`<span class="sev bad">exit ${esc(r.exit)}</span>`:r.finished?`<span class="sev ok">closed</span>`:`<span class="sev caution">no end logged</span>`}</td>
      <td>${r.hitch_count?`${r.hitch_count} hitch${r.hitch_count>1?"es":""}${r.hitches_per_min!=null?` (${r.hitches_per_min}/min)`:""}, worst ${r.hitch_worst_ms.toFixed(0)} ms<div class="muted">${esc(causes)}</div>`:"–"}
        ${Object.keys(r.fg_paused).length?`<div class="muted">FG paused: ${Object.entries(r.fg_paused).map(([k,n])=>n+"× "+k).join(", ")}</div>`:""}</td>
@@ -602,7 +659,8 @@ function logs(){
   const mfg=S.mfg.map(m=>`<tr><td class="mono">${esc(m.file)}</td><td>${fmtT(m.mtime)}</td><td>${m.clean_exit?"clean exit":"<span class='sev caution'>no 'Session end'</span> ended abruptly, or the game was still running"}${m.faults.length?"<div class='mono' style='color:var(--risk)'>"+m.faults.map(esc).join("<br>")+"</div>":""}${m.dump?" · crash dump present":""}</td></tr>`).join("");
   return `${shareBar()}<div class="secthead"><h2>Play sessions</h2><span class="muted">from the launcher log, with the settings each session actually used</span></div>
    <div class="banner info">To test a change: change <b>one</b> thing, play the same stretch (e.g. drive the same route for 5 minutes), then come back. Hitches/min and exits are compared per setting value on each setting's card.</div>
-   ${runRows?`<table><tr><th>When</th><th>Ended</th><th>Hitches (≥65 ms)</th><th>Settings vs. previous session</th></tr>${runRows}</table>`:`<div class="empty">No launcher log found.</div>`}
+   <div style="display:flex;align-items:center;gap:10px;margin:6px 0 8px"><span class="muted" style="font-size:12.5px">Tick two play sessions to compare them side by side.</span><div class="spacer"></div><button class="btn small primary" ${cmpPick.length===2?"":"disabled"} onclick="cmpShow()">📊 Compare ${cmpPick.length?`(${cmpPick.length}/2)`:""}</button>${cmpPick.length?`<button class="btn small" onclick="cmpPick=[];render()">Clear</button>`:""}</div>
+   ${runRows?`<table><tr><th title="Compare">⇄</th><th>When</th><th>Ended</th><th>Hitches (≥65 ms)</th><th>Settings vs. previous session</th></tr>${runRows}</table>`:`<div class="empty">No launcher log found.</div>`}
    <div class="secthead" style="margin-top:22px"><h2>Crashes</h2></div>
    ${crashRows?`<table><tr><th>When</th><th>Code</th><th>What it means</th></tr>${crashRows}</table>`:`<div class="empty">No crashes logged.</div>`}
    <div class="grid2" style="margin-top:22px"><div><div class="secthead"><h2>Changes made with this tuner</h2></div>${hist?`<table>${hist}</table>`:`<div class="empty">None yet.</div>`}</div>
@@ -640,7 +698,8 @@ function backups(){
     <td><button class="btn small" onclick="loadProfile('${esc(p.name)}')">Load (review before saving)</button> <button class="btn small" onclick="delProfile('${esc(p.name)}')">Delete</button></td></tr>`).join("");
   const bk=S.backups.map(b=>`<tr><td class="mono">${esc(b.name)}</td><td class="mono" style="font-size:11px">${esc(Object.entries(b.values).filter(([k,v])=>!isDef(v)).map(([k,v])=>k+"="+v).join(", "))}</td>
     <td><button class="btn small" onclick="restore('${esc(b.name)}')">Restore</button></td></tr>`).join("");
-  return `<div class="secthead"><h2>Profiles</h2><div class="spacer"></div><input id="pname" placeholder="profile name" style="background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:5px 9px"><button class="btn" onclick="saveProfile()">Save current (incl. unsaved) as profile</button></div>
+  return `<div class="card" style="display:flex;align-items:center;gap:10px;margin-bottom:14px"><div style="flex:1"><div class="title">📋 Settings codes</div><div class="desc">Share your current settings as a short code anyone with Sammich Tuner can paste, or load someone else's. You always review before saving.</div></div><button class="btn" onclick="presetCopy()">Copy my settings code</button><button class="btn" onclick="presetPaste()">Paste a code…</button></div>
+   <div class="secthead"><h2>Profiles</h2><div class="spacer"></div><input id="pname" placeholder="profile name" style="background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:5px 9px"><button class="btn" onclick="saveProfile()">Save current (incl. unsaved) as profile</button></div>
    ${prof?`<table>${prof}</table>`:`<div class="empty">No profiles yet. Profiles let you flip between e.g. "max quality" and "smooth city".</div>`}
    <div class="secthead" style="margin-top:22px"><h2>Backups</h2><span class="muted">made automatically before every save · ${esc(S.tuner_dir)}</span><div class="spacer"></div><button class="btn small" onclick="api('/api/open',{target:S.tuner_dir,path:S.settings_path})">Open folder</button></div>
    ${bk?`<table>${bk}</table>`:`<div class="empty">No backups yet.</div>`}
@@ -722,6 +781,42 @@ async function addNote(k){const t=$("#n_"+k).value.trim();if(!t)return;const v=$
 async function delNote(k,i){S.notes[k].splice(i,1);if(!S.notes[k].length)delete S.notes[k];await api("/api/notes",{notes:S.notes});render()}
 async function saveProfile(){const n=$("#pname").value.trim();if(!n)return toast("Name it first");
   const vals={};for(const x of S.schema){vals[x.key]=cur(x.key)}await api("/api/profile",{name:n,values:vals});await reload(true);toast("Profile saved")}
+async function presetCopy(){
+  if(Object.keys(pending).length){toast("Save or discard your unsaved changes first, so the code matches what you're running");return}
+  const r=await api("/api/preset/export",{});
+  if(!r.ok){toast(r.error);return}
+  let copied=false; try{await navigator.clipboard.writeText(r.code);copied=true}catch(e){}
+  dialog({icon:"📋",tone:"ok",title:copied?"Settings code copied":"Your settings code",ok:"Done",cancel:null,
+    body:`${copied?"It's on your clipboard. ":""}Paste it in Discord, Reddit or anywhere. Anyone with Sammich Tuner can load it with <b>Paste a code…</b>.
+    <textarea readonly onclick="this.select()" style="width:100%;height:90px;margin-top:8px;font-family:var(--mono);font-size:11.5px">${esc(r.code)}</textarea>
+    <div class="muted" style="font-size:12px;margin-top:6px">Contains your ${r.count} changed setting${r.count>1?"s":""}${r.card?` and your graphics card model (<b>${esc(r.card)}</b>) so people know what it was tuned on`:""}. No names, folders or other PC details.</div>`});
+}
+async function presetPaste(){
+  const code=await dialog({icon:"📥",title:"Load a settings code",body:"Paste a code someone shared (it starts with <b class='mono'>SAMMICH1-</b>). You'll see every change before anything is saved.",input:{placeholder:"SAMMICH1-…"},ok:"Preview",cancel:"Cancel"});
+  if(!code)return;
+  const r=await api("/api/preset/import",{code});
+  if(!r.ok){dialog({icon:"⚠️",tone:"danger",title:"Couldn't read that code",body:esc(r.error),ok:"OK",cancel:null});return}
+  if(r.other_runner){dialog({icon:"⚠️",tone:"danger",title:"Made for another runner",body:`This code was made for <b>${esc(r.runner)}</b>, and you're using ${esc(RN())}. Their settings don't match, so it can't be loaded.`,ok:"OK",cancel:null});return}
+  const row=c=>`<tr><td>${esc(c.label)}</td><td class="mono">${esc(c.cur)}</td><td class="mono"><b>${esc(c.new)}</b></td></tr>`;
+  const from=[r.card&&`tuned on <b>${esc(r.card)}</b>`,r.runner_version&&`${esc(r.runner==="vodka"?"VODKA":r.runner)} ${esc(r.runner_version)}`].filter(Boolean).join(", ");
+  const myVer=S.runner_version, vNote=r.runner_version&&myVer&&r.runner_version!==myVer?`<div class="iss info" style="margin-top:8px"><span class="sev info">version</span>Made on ${esc(r.runner_version)}; you're on ${esc(myVer)}. Settings that don't exist in your version are skipped.</div>`:"";
+  const gpuNote=r.card&&S.gpu&&S.gpu.vram_mb&&/(\d+) GB$/.test(r.card)&&+r.card.match(/(\d+) GB$/)[1]>Math.round(S.gpu.vram_mb/1024)+2?`<div class="iss caution" style="margin-top:8px"><span class="sev caution">heads up</span>This was tuned on a card with more video memory than yours. If you get stutter or crashes, run <b>Auto preset</b> after a session to bring it back in line.</div>`:"";
+  window._pcReset=true;
+  const body=`${from?`<div class="muted" style="margin-bottom:6px">From a setup ${from}.</div>`:""}
+    ${r.changes.length?`<table style="width:100%"><tr><th>Setting</th><th>Yours now</th><th>From the code</th></tr>${r.changes.map(row).join("")}</table>`:`<div class="muted">It doesn't change anything you have.</div>`}
+    ${r.resets.length?`<label style="display:flex;gap:8px;margin-top:10px;align-items:flex-start"><input type="checkbox" checked onchange="window._pcReset=this.checked"><span>Also put my other <b>${r.resets.length}</b> changed setting${r.resets.length>1?"s":""} back to default, to match the code exactly <span class="muted">(${r.resets.slice(0,6).map(c=>esc(c.label)).join(", ")}${r.resets.length>6?"…":""})</span></span></label>`:""}
+    ${r.skipped.length?`<details style="margin-top:8px"><summary class="muted">${r.skipped.length} skipped</summary><ul style="margin:4px 0;padding-left:18px;font-size:12.5px">${r.skipped.map(s=>`<li>${esc(s.label||s.key)} = ${esc(s.value)}: ${esc(s.why)}</li>`).join("")}</ul></details>`:""}
+    ${vNote}${gpuNote}
+    <div class="muted" style="font-size:12px;margin-top:8px">These load as <b>unsaved changes</b> on the Tune tab. Look them over, then press <b>Save changes</b>.${r.same?` ${r.same} setting${r.same>1?"s":""} already match.`:""}</div>`;
+  if(!r.changes.length&&!r.resets.length){dialog({icon:"✅",tone:"ok",title:"Already the same",body,ok:"OK",cancel:null});return}
+  const go_=await dialog({icon:"📥",title:`Load ${r.changes.length} setting${r.changes.length===1?"":"s"} from this code?`,body,ok:"Load as unsaved changes",cancel:"Cancel"});
+  if(!go_)return;
+  const keepResets=r.resets.length&&window._pcReset;
+  for(const c of r.changes){if(c.new===saved(c.key))delete pending[c.key];else pending[c.key]=c.new}
+  if(keepResets)for(const c of r.resets){pending[c.key]="default"}
+  q="";autoJust=null;onlyChanged=true;go("tune");
+  toast("Loaded as unsaved changes. Review them, then Save.");
+}
 function loadProfile(n){const p=S.profiles.find(p=>p.name===n);for(const [k,v] of Object.entries(p.values)){if(SK()[k]){if(v===saved(k))delete pending[k];else pending[k]=v}}toast("Loaded as unsaved changes: review, then Save");go("tune")}
 async function delProfile(n){if(!await dialog({icon:"🗑️",tone:"danger",title:"Delete this profile?",body:`<b>${esc(n)}</b> will be removed. Your game settings aren't touched.`,ok:"Delete",danger:true}))return;await api("/api/profile",{name:n,delete:true});await reload(true)}
 async function restore(n){if(!await dialog({icon:"⏪",tone:"warn",title:"Restore this backup?",body:`Your settings file gets replaced with <b>${esc(n)}</b>.<ul><li>Your current file is backed up first, so you can undo this.</li><li>Restart the game if it's running.</li></ul>`,ok:"Restore backup"}))return;
@@ -1276,6 +1371,9 @@ const CHANGES=[
  {v:"2.17.0",k:"Added",t:"Radeon tips in the Troubleshooter for car windows (RX 6000) and crashes"},
  {v:"2.17.0",k:"Changed",t:"The NVIDIA tab only shows on NVIDIA cards"},
  {v:"2.17.0",k:"Changed",t:"Ready for VODKA 0.7.3"},
+ {v:"2.20.0",k:"Added",t:"VODKA update self-check: when VODKA updates, the tuner compares the new version's settings with its own list, adds new ones (Auto leaves them alone), and checks your first session on it can be read"},
+ {v:"2.20.0",k:"Added",t:"Compare two sessions side by side: fps, lows, stutter, video memory and the settings that differed"},
+ {v:"2.20.0",k:"Added",t:"Preset codes: copy your settings as a short code, or paste a friend's to load theirs (you review before saving)"},
  {v:"2.19.1",k:"Added",t:"The tuner's code is now in the GitHub repo too, updated with every release, so anyone can read it before downloading"},
  {v:"2.19.0",k:"Added",t:"AMD and Intel driver settings tab (experimental). AMD settings switch in only while VODKA is open and switch back when it closes, with your permission. Intel settings are set for the game only"},
  {v:"2.18.0",k:"Changed",t:"Top buttons are grouped into Tune settings, Fix problems and Your changes"},
@@ -2540,7 +2638,7 @@ class Tuner:
                 for x in own:
                     x["cat"] = categorize(x["key"])
                 return own
-        schema = [dict(x) for x in SCHEMA["schema"]]
+        schema = compat_schema([dict(x) for x in SCHEMA["schema"]])
         known = {x["key"] for x in schema}
         for c in cands:  # a newer build may document more keys in its own settings.ini comments
             text = read_text(c["path"]) if c["exists"] else None
@@ -2549,6 +2647,7 @@ class Tuner:
                     if x["key"] not in known:
                         x["cat"] = "New in your version"
                         x["new"] = True
+                        NEW_KEYS.add(x["key"])
                         schema.append(x)
                         known.add(x["key"])
         return schema
@@ -2642,7 +2741,22 @@ class Tuner:
             if x.get("cat") and x["cat"] not in cats:
                 cats.append(x["cat"])
         procs["game"] = game_running
-        return dict(
+        compat = None
+        if kind == "vodka" and version:
+            compat = load_json(rfile(COMPAT_FILE), {})
+            stale = compat.get("version") != version or (compat.get("status") == "unchecked" and
+                                                         time.time() - (compat.get("time") or 0) > 3600)
+            if stale and not _compat_busy.get(version):
+                _compat_busy[version] = True
+                threading.Thread(target=lambda v=version: (vodka_compat_check(v), _compat_busy.pop(v, None)),
+                                 daemon=True).start()
+            elif compat.get("version") == version and not compat.get("logs") and compat.get("time"):
+                try:
+                    vodka_compat_logs([x for x in runs if (x.get("start") or 0) > compat["time"]], crashes, version)
+                    compat = load_json(rfile(COMPAT_FILE), {})
+                except Exception:
+                    pass
+        return dict(compat=compat,
             app=APP, app_version=APP_VERSION,
             runner=r, runners=DISCOVERED.get("list") or [], runner_kind=kind,
             settings_path=path, settings_exists=bool(text is not None),
@@ -3255,7 +3369,7 @@ class Auto:
         RAM_CAP, ram_gb = ram_caps(hw)
 
         def set_change(k, v, why, kind):
-            if k in locked:
+            if k in locked or k in NEW_KEYS:
                 return
             if (hw.get("gpu") or {}).get("vendor") in ("amd", "intel"):
                 if k in NVIDIA_ONLY:
@@ -4253,6 +4367,215 @@ def nv_save(runner, values):
         data["profile"], data["existing"] = res.get("profile"), res.get("existing")
         save_json(rfile("nvidia.json"), data)
     return res
+
+# ---------------------------------------------------------------- VODKA update self-check
+# When VODKA's version changes, read that version's settings table from VODKA's public source on GitHub and compare
+# it with what the tuner knows: new settings are shown (Auto leaves them alone), new values are offered, removed ones
+# are hidden. After the first real session on the new version, check that the logs the tuner reads were still there.
+COMPAT_FILE = "vodka_compat.json"
+_compat_busy = {}
+NEW_KEYS = set()               # settings the tuner learned at runtime: never changed by Auto
+LAUNCHER_OWNED = {"resolution"}  # set through the launcher, not settings.ini
+
+def parse_vodka_settings(src):
+    """VODKA's settings table (crates/larp-game/src/settings.rs) -> {key: dict(label, about, values, section, effect, env)}."""
+    consts = {}
+    def choices(txt):
+        txt = txt.strip().rstrip(",").strip()
+        if txt.startswith("degrees!["):
+            return re.findall(r"\d+", txt)
+        if txt.startswith("&["):
+            v = re.findall(r'c\("([^"]+)"', txt)
+            return v or None
+        return consts.get(txt)
+    for name, body in re.findall(r"const ([A-Z_0-9]+): &\[Choice\] = (&\[.*?\]);", src, re.S):
+        consts[name] = choices(body)
+    s = lambda t: t.replace('\\"', '"').replace("\\\\", "\\") if t is not None else None
+    out = {}
+    for b in re.findall(r"\n\s*Setting \{(.*?)\n\s*\},", src, re.S):
+        g = lambda n: (lambda m: s(m.group(1)) if m else None)(re.search(r'\b%s: "((?:[^"\\]|\\.)*)"' % n, b))
+        k = g("key")
+        ch = re.search(r"choices: (degrees!\[.*?\]|&\[.*?\]|[A-Z_0-9]+),\s*\n", b, re.S)
+        pg = re.search(r"page: Page::(\w+)", b)
+        wh = re.search(r"when: When::(\w+)", b)
+        env = re.search(r'env: Some\("([^"]+)"\)', b)
+        if k:
+            out[k] = dict(label=g("label"), about=g("about"), values=choices(ch.group(1)) if ch else None,
+                          section=(pg.group(1).lower() if pg else "picture"), when=wh.group(1) if wh else None,
+                          env=env.group(1) if env else None)
+    for m in re.finditer(r'untested\(\s*"([a-z0-9_]+)",\s*"((?:[^"\\]|\\.)*)",\s*"((?:[^"\\]|\\.)*)",\s*0x[0-9a-fA-F]+,\s*'
+                         r'Kind::\w+,\s*(&\[.*?\]|[A-Z_0-9]+),\s*When::(\w+)', src, re.S):
+        out[m.group(1)] = dict(label=s(m.group(2)), about=s(m.group(3)), values=choices(m.group(4)), section="untested",
+                               when=m.group(5), env=None)
+    return out
+
+# ---------------------------------------------------------------- preset codes: share settings as a short text code
+PRESET_TAG = "SAMMICH1-"
+
+def preset_export():
+    """Your current settings (only the ones not at default) as a code. Settings only: no names, paths or PC details
+    beyond the graphics card model, so the person pasting it knows what it was tuned on."""
+    import base64, zlib
+    st = TUNER.state()
+    known = {x["key"] for x in st.get("schema") or []} - LAUNCHER_OWNED
+    vals = {k: v for k, v in (st.get("values") or {}).items() if k in known and v not in (None, "", "default")}
+    if not vals:
+        return dict(ok=False, error="All your settings are at default, so there's nothing to share yet.")
+    g = st.get("gpu") or {}
+    card = re.sub(r"^(NVIDIA|AMD|Intel\(R\))\s+(GeForce\s+)?", "", g.get("name") or "").strip()
+    payload = dict(t=(st.get("runner") or {}).get("kind", "vodka"), rv=st.get("runner_version"), tv=APP_VERSION,
+                   g=(card + (f" {round(g['vram_mb'] / 1024)} GB" if g.get("vram_mb") else "")).strip() or None, s=vals)
+    raw = json.dumps(payload, separators=(",", ":"), sort_keys=True).encode()
+    code = PRESET_TAG + base64.urlsafe_b64encode(zlib.compress(raw, 9)).decode().rstrip("=")
+    return dict(ok=True, code=code, count=len(vals), card=payload["g"])
+
+def preset_import(code):
+    """Read a code and say what it would change. Nothing is saved here: the page loads it as unsaved edits."""
+    import base64, zlib
+    code = re.sub(r"\s+", "", str(code or ""))
+    if not code.startswith(PRESET_TAG) or len(code) > 20000:
+        return dict(ok=False, error="That doesn't look like a Sammich Tuner settings code (they start with SAMMICH1-).")
+    try:
+        b = code[len(PRESET_TAG):]
+        d = zlib.decompressobj()
+        raw = d.decompress(base64.urlsafe_b64decode(b + "=" * (-len(b) % 4)), 200_000)
+        p = json.loads(raw)
+        assert isinstance(p, dict) and isinstance(p.get("s"), dict)
+    except Exception:
+        return dict(ok=False, error="That code is damaged or cut off. Ask for it again and copy the whole thing.")
+    st = TUNER.state()
+    schema = {x["key"]: x for x in st.get("schema") or []}
+    cur = st.get("values") or {}
+    locked = set(load_json(rfile("auto.json"), {}).get("locked", []))
+    changes, skipped, same = [], [], 0
+    for k, v in list(p["s"].items())[:400]:
+        k, v = str(k), str(v)
+        x = schema.get(k)
+        if not x or k in LAUNCHER_OWNED:
+            skipped.append(dict(key=k, value=v, why="not a setting in your runner version"))
+        elif v not in x["values"]:
+            skipped.append(dict(key=k, value=v, label=x.get("label"), why="that value isn't offered in your version"))
+        elif k in locked:
+            skipped.append(dict(key=k, value=v, label=x.get("label"), why="you set it to never change"))
+        elif (cur.get(k) or "default") == v:
+            same += 1
+        else:
+            changes.append(dict(key=k, label=x.get("label") or k, cur=cur.get(k) or "default", new=v))
+    # settings you changed that the code leaves at default
+    resets = [dict(key=k, label=schema[k].get("label") or k, cur=v, new="default") for k, v in cur.items()
+              if k in schema and k not in p["s"] and v not in (None, "", "default") and k not in locked and k not in LAUNCHER_OWNED]
+    kind = (st.get("runner") or {}).get("kind", "vodka")
+    return dict(ok=True, card=p.get("g"), runner=p.get("t"), runner_version=p.get("rv"), tuner_version=p.get("tv"),
+                other_runner=p.get("t") not in (None, kind), changes=changes, resets=resets, skipped=skipped, same=same)
+
+def compare_sessions(a_start, b_start):
+    """Two play sessions side by side: their numbers, and the settings that differed between them."""
+    st = TUNER.state()
+    runs = {round(r.get("start") or 0, 1): r for r in st.get("runs") or [] if r.get("kind") == "Play"}
+    pick = [runs.get(round(float(x), 1)) for x in (a_start, b_start)]
+    if not all(pick):
+        return dict(ok=False, error="Couldn't find both sessions in the launcher log any more.")
+    pick.sort(key=lambda r: r.get("start") or 0)
+    labels = {x["key"]: x.get("label") or x["key"] for x in st.get("schema") or []}
+    out = []
+    for r in pick:
+        e = evaluate_run(r, st.get("crashes") or [], False)
+        fg = ((r.get("settings") or {}).get("values") or {}).get("frame_generation", "default")
+        out.append(dict(start=r.get("start"), minutes=round((e.get("duration_s") or 0) / 60, 1),
+                        verdict=e.get("kind"), verdict_name=KIND_NAME.get(e.get("kind"), e.get("kind")),
+                        reasons=e.get("reasons") or [], fps_median=e.get("fps_median"), fps_low=e.get("fps_low"),
+                        cap=e.get("cap"), frame_gen=fg, vram_pct=e.get("vram_pct"),
+                        hitches_per_min=e.get("hitches_per_min_warm"), bound=e.get("bound"),
+                        hitch_mix=e.get("hitch_mix") or {}, worst_ms=r.get("hitch_worst_ms"),
+                        crashed=e.get("kind") == "crash", texture_drops=r.get("stream_drops")))
+    va = ((pick[0].get("settings") or {}).get("values") or {})
+    vb = ((pick[1].get("settings") or {}).get("values") or {})
+    diff = [dict(key=k, label=labels.get(k, k), a=va.get(k, "default"), b=vb.get(k, "default"))
+            for k in sorted(set(va) | set(vb)) if va.get(k, "default") != vb.get(k, "default")]
+    short = [i for i, x in enumerate(out) if (x["minutes"] or 0) < 5]
+    return dict(ok=True, a=out[0], b=out[1], diff=diff, short=short)
+
+def vodka_compat_check(version, force=False):
+    """Compare VODKA <version>'s settings with the tuner's list. Saves the result; never raises."""
+    if not version:
+        return None
+    path = rfile(COMPAT_FILE)
+    c = load_json(path, {})
+    if c.get("version") == version and c.get("status") in ("ok", "changes") and not force:
+        return c
+    tag = version if version.startswith("v") else "v" + version
+    url = f"https://raw.githubusercontent.com/skuza-oss/vodka/{tag}/crates/larp-game/src/settings.rs"
+    try:
+        src = _gh_get(url, binary=True, limit=3_000_000).decode("utf-8", "replace")
+        theirs = parse_vodka_settings(src)
+        if len(theirs) < 20:
+            raise ValueError("the settings list didn't look right")
+    except Exception as e:
+        out = dict(version=version, status="unchecked", why=str(e)[:200], time=time.time(),
+                   seen=c.get("seen") if c.get("version") == version else None)
+        save_json(path, out)
+        return out
+    ours = {x["key"]: x for x in SCHEMA["schema"]}
+    eff = dict(Now="at once", Reset="at once: the title makes its renderer's resources again", Start="at the next start")
+    added, changed, gone = [], {}, []
+    for k, t in theirs.items():
+        if k in LAUNCHER_OWNED:
+            continue
+        if k not in ours:
+            if t.get("values"):
+                added.append(dict(key=k, section=t["section"], label=t.get("label") or k, desc=t.get("about") or "",
+                                  values=["default"] + t["values"], effect=eff.get(t.get("when"), "at once"),
+                                  env=t.get("env"), cat="New in your version", new=True, since=version))
+        elif t.get("values") and ours[k]["values"][1:] != t["values"]:
+            changed[k] = ["default"] + t["values"]
+    gone = [k for k in ours if k not in theirs]
+    labels = {k: (ours.get(k) or {}).get("label") or (theirs.get(k) or {}).get("label") or k for k in list(changed) + gone}
+    out = dict(version=version, status="changes" if (added or changed or gone) else "ok", time=time.time(),
+               total=len(theirs), added=added, changed=changed, gone=gone, labels=labels,
+               logs=c.get("logs") if c.get("version") == version else None,
+               seen=None)
+    save_json(path, out)
+    return out
+
+def vodka_compat_logs(runs, crashes, version):
+    """After the first real session (5+ min) on a new VODKA version, check the logs had what the tuner reads."""
+    path = rfile(COMPAT_FILE)
+    c = load_json(path, {})
+    if c.get("version") != version or c.get("logs"):
+        return
+    for r in reversed(runs or []):
+        if r.get("kind") != "Play" or (r.get("duration_s") or 0) < 300 or (r.get("version") not in (None, version)):
+            continue
+        try:
+            e = evaluate_run(r, crashes or [], False)
+        except Exception:
+            return
+        missing = [n for n, ok in (("frame rate", e.get("fps_median") is not None),
+                                   ("video memory", e.get("vram_pct") is not None)) if not ok]
+        c["logs"] = dict(ok=not missing, missing=missing, time=time.time())
+        c["seen"] = None if missing else c.get("seen")
+        save_json(path, c)
+        return
+
+def compat_schema(schema):
+    """Apply the saved check to the built-in list: add new settings, offer new values, hide removed ones."""
+    c = load_json(rfile(COMPAT_FILE), {})
+    if c.get("status") != "changes":
+        return schema
+    gone, changed = set(c.get("gone") or []), c.get("changed") or {}
+    out = []
+    for x in schema:
+        if x["key"] in gone:
+            continue
+        if x["key"] in changed:
+            x = dict(x, values=changed[x["key"]])
+        out.append(x)
+    have = {x["key"] for x in out}
+    for a in c.get("added") or []:
+        if a["key"] not in have:
+            out.append(dict(a))
+            NEW_KEYS.add(a["key"])
+    return out
 
 # ---------------------------------------------------------------- AMD / Intel driver settings (experimental)
 # AMD (ADLX, amdadlx64.dll): 3D settings apply to the whole card, every game. So the tuner swaps the player's
@@ -6197,6 +6520,21 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 url = RELEASES_PAGE
             webbrowser.open(url)
             return self.send(200, '{"ok":true}')
+        if p == "/api/preset/export":
+            return self.send(200, json.dumps(preset_export()))
+        if p == "/api/preset/import":
+            return self.send(200, json.dumps(preset_import(body.get("code"))))
+        if p == "/api/compare":
+            return self.send(200, json.dumps(compare_sessions(body.get("a"), body.get("b"))))
+        if p == "/api/compat/seen":
+            c = load_json(rfile(COMPAT_FILE), {})
+            c["seen"] = time.time()
+            save_json(rfile(COMPAT_FILE), c)
+            return self.send(200, '{"ok":true}')
+        if p == "/api/compat/recheck":
+            r = CURRENT.get("r") or {}
+            v = vodka_version(vodka_dir(read_launcher_config()[1]))
+            return self.send(200, json.dumps(vodka_compat_check(v, force=True) or dict(status="unchecked", why="VODKA not found")))
         if p == "/api/drv":
             return self.send(200, json.dumps(drv_save(CURRENT["r"], body)))
         if p == "/api/drv/restore":
