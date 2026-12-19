@@ -12,11 +12,11 @@ request must carry a random token, so other websites can't change your files.
 Every save makes a timestamped backup first (see the Backups tab).
 """
 import argparse, datetime, glob, http.server, json, os, re, secrets, shutil, socketserver
-import subprocess, sys, threading, time, urllib.parse, webbrowser
+import math, subprocess, sys, threading, time, urllib.parse, webbrowser
 
 APP = "Sammich Tuner"
-APP_VERSION = "2.25.0"
-SCHEMA = json.loads(r'''{"schema":[{"key":"display_mode","section":"picture","label":"Window mode","desc":"Borderless: fills the whole monitor with Direct Flip and instant Alt+Tab (default). Windowed: standard movable window with a frame. Alt+Enter toggles while playing.","values":["default","borderless","windowed"],"effect":"at once","env":"LARP_DISPLAY_MODE","cat":"Display"},{"key":"first_person_fov","section":"picture","label":"First-person field of view","desc":"Base horizontal field of view in first person, at 16:9. Zooming still works.","values":["default","70","71","72","73","74","75","76","77","78","79","80","81","82","83","84","85","86","87","88","89","90","91","92","93","94","95","96","97","98","99","100","101","102","103","104","105","106","107","108","109","110","111","112","113","114","115","116","117","118","119","120"],"effect":"at once","env":null,"cat":"Display"},{"key":"panel_scale","section":"picture","label":"Performance overlay size","desc":"Size of the F9 performance overlay and its text. Large sizes shrink to fit the screen.","values":["default","75%","100%","125%","150%","200%"],"effect":"at once","env":"LARP_PANEL_SCALE","cat":"Display"},{"key":"perf_alerts","section":"picture","label":"Perf Alerts","desc":"VODKA's on-screen warning when video memory, RAM or shader compiling hurts fps (F11 hides it). Auto warns only on sustained problems; Always also shows what limits fps at the top; Off shows none.","values":["default","auto","always","off"],"effect":"at once","env":null,"cat":"Display"},{"key":"hdr","section":"picture","label":"HDR10","desc":"HDR10 output (BT.2020 PQ). Requires Windows HDR turned on for your display; falls back cleanly to SDR otherwise.","values":["default","off","on"],"effect":"at the next start (the title queries HDR capability once at startup)","env":"LARP_HDR","cat":"Display"},{"key":"hdr_peak_brightness","section":"picture","label":"HDR peak brightness","desc":"Brightest highlights in HDR, in nits. Set it to your display's peak brightness. The game's default is 1000. Only matters with HDR10 on.","values":["default","400","500","600","700","800","900","1000","1100","1200","1300","1400","1500","1600","1700","1800","1900","2000","2500","3000","4000"],"effect":"at once","env":null,"cat":"Display"},{"key":"hdr_black_level","section":"picture","label":"HDR black level","desc":"How dark the shadows get in HDR. Lower gives deeper blacks. The game's default is 50. Only matters with HDR10 on.","values":["default","0","5","10","15","20","25","30","35","40","45","50","55","60","65","70","75","80","85","90","95","100"],"effect":"at once","env":null,"cat":"Display"},{"key":"hdr_brightness","section":"picture","label":"HDR brightness","desc":"Overall brightness of the picture in HDR. Highlights stay under the peak brightness. The game's default is 50. Only matters with HDR10 on.","values":["default","0","5","10","15","20","25","30","35","40","45","50","55","60","65","70","75","80","85","90","95","100"],"effect":"at once","env":null,"cat":"Display"},{"key":"hdr_paper_white","section":"picture","label":"HDR HUD brightness","desc":"Brightness of the HUD, the game's menus and the F9 and F10 overlays in HDR, in nits. The default is 150. Only matters with HDR10 on.","values":["default","80","100","120","150","180","203","250","300","400","500"],"effect":"at once","env":"LARP_HDR_PAPER_WHITE","cat":"Display"},{"key":"frame_rate","section":"picture","label":"Frame-rate cap","desc":"Frames a second the title aims for: the frame interval it asks for and the least step of its game clock.","values":["default","20","30","40","60"],"effect":"at once","env":"LARP_FRAME_RATE","cat":"Display"},{"key":"upscaler","section":"picture","label":"Upscaler","desc":"What upscales the picture: NVIDIA DLSS, or AMD FSR (FSR 4 on the AMD cards that have it, else FSR 3.1), in place of the title's own, which renders at two thirds of the output size (off).","values":["default","off","dlss","fsr","xess"],"effect":"at once: the title makes its renderer's resources again","env":"LARP_UPSCALER","cat":"Upscaling & frame generation"},{"key":"upscaler_mode","section":"picture","label":"Upscaler mode","desc":"Render size while DLSS or FSR upscales, each side as a part of the output's: native 1.0 (DLAA under DLSS, Native AA under FSR; Series X only, needs the most VRAM), ultra quality 0.77, quality 0.667, balanced 0.58, performance 0.5, ultra performance 0.333, to the nearest multiple of 16 pixels.","values":["default","native","ultra quality","quality","balanced","performance","ultra performance"],"effect":"at once: the title makes its renderer's resources again","env":"LARP_UPSCALER_SCALE","cat":"Upscaling & frame generation"},{"key":"upscaler_sharpening","section":"picture","label":"Upscaler sharpening","desc":"Sharpening strength for the upscaled picture (off to 1.0): runs AMD RCAS or CAS under DLSS, FSR's own RCAS under FSR, none with the title's own upscaler.","values":["default","off","0.1","0.2","0.3","0.4","0.5","0.6","0.7","0.8","0.9","1"],"effect":"at once","env":"LARP_SHARPENING","cat":"Upscaling & frame generation"},{"key":"upscaler_sharpener","section":"picture","label":"DLSS sharpener","desc":"Sharpening filter used with DLSS: AMD RCAS (anti-ringing + denoise, default) or AMD CAS (contrast-adaptive micro-contrast). Switches live.","values":["default","rcas","cas"],"effect":"at once","env":"LARP_SHARPENER","cat":"Upscaling & frame generation"},{"key":"ray_reconstruction","section":"picture","label":"Ray Reconstruction","desc":"Use DLSS to denoise ray-traced reflections and shadows. Requires nvngx_dlssd.dll. The title's spatial filters are configured at startup.","values":["default","off","on"],"effect":"at once","env":"LARP_RR","cat":"Upscaling & frame generation"},{"key":"neural_rendering","section":"picture","label":"Neural Rendering (DLSS 5)","desc":"Experimental, off by default. Redraws lighting and detail with NVIDIA's neural model. Costs fps and video memory. Needs native Windows, an upscaler, and the Neural Rendering download from VODKA's Get Runtimes (System). RTX 50 uses NVIDIA's signed runtime; RTX 20/30/40 use a hash-pinned openNR loader and NVIDIA driver 610.88+.","values":["default","off","on"],"effect":"at once","env":null,"cat":"Upscaling & frame generation"},{"key":"neural_rendering_scale","section":"picture","label":"Neural Rendering resolution","desc":"Resolution the Neural Rendering model works at. Lower takes less GPU work and less fine detail; the display resolution stays the same. Only matters with Neural Rendering on.","values":["default","100%","75%","50%","25%"],"effect":"at once","env":null,"cat":"Upscaling & frame generation"},{"key":"frame_generation","section":"picture","label":"Frame generation","desc":"Pictures generated between the title's frames: one, two or three to each (2x to 4x; FSR is 2x; XeSS is 2x on NVIDIA/AMD and up to 4x on Intel Arc). Needs DLSS, FSR or XeSS upscaling.","values":["default","off","2x","3x","4x"],"effect":"at once","env":"LARP_FRAME_GENERATION","cat":"Upscaling & frame generation"},{"key":"frame_generator","section":"picture","label":"Frame generator","desc":"What generates the pictures between the title's frames: NVIDIA DLSS frame generation (Streamline; RTX 40/50 or MFG-Unlocker), AMD FSR (2x on any card), or Intel XeSS (2x on NVIDIA/AMD, 2x-4x on Intel Arc; libxess_fg.dll + libxell.dll in xess\\ beside vodka.exe; takes effect on restart).","values":["default","dlss","fsr","xess"],"effect":"at once","env":"LARP_FRAME_GENERATOR","cat":"Upscaling & frame generation"},{"key":"reflex","section":"picture","label":"NVIDIA Reflex","desc":"The driver starts each frame's game tick as late as the card can take the frame, so what the pad does shows sooner. Boost also holds the card at its highest clock. NVIDIA cards.","values":["default","off","on","boost"],"effect":"at once","env":"LARP_REFLEX","cat":"Upscaling & frame generation"},{"key":"frame_warp","section":"picture","label":"Reflex 2 Frame Warp (experimental)","desc":"Experimental, off by default. Warps each finished frame to your latest camera aim right before it's shown, for lower input lag; the HUD isn't warped. NVIDIA RTX only, needs an upscaler, and works alone or with DLSS frame generation (not FSR or XeSS frame generation). Needs NVIDIA's nvngx_latewarp.dll: install \"NVIDIA Reflex 2 Frame Warp\" from VODKA's System \u2192 Get Runtimes (VODKA 0.7.5+).","values":["default","off","on"],"effect":"at once","env":null,"cat":"Upscaling & frame generation"},{"key":"frame_warp_reach","section":"picture","label":"Frame Warp reach","desc":"How far (in degrees) Frame Warp may turn a frame; it uses less in third person, in vehicles and at low fps. Above 1.9\u00b0 leaves NVIDIA's cleanest setting and edges smear more. Only matters with Frame Warp on.","values":["default","1.0","1.5","1.9","2.5","3.0","4.0"],"effect":"at once","env":"LARP_FRAME_WARP_MAX_DEG","cat":"Upscaling & frame generation"},{"key":"texture_detail","section":"picture","label":"Texture detail","desc":"Streamed textures one or two levels coarser than the title asks for, at every distance: each level down takes about three quarters off the nearest textures' memory on the card. For a card whose memory fills (the VRAM row of the panel, F9).","values":["default","full","1 level down","2 levels down"],"effect":"at once","env":"LARP_TEXTURE_DETAIL","cat":"Textures & streaming"},{"key":"depth_of_field","section":"picture","label":"Depth of field","desc":"Experimental. Off: no depth-of-field blur, everything stays in focus.","values":["default","off","on"],"effect":"at the next start (the title's shaders are translated with it once, at start)","env":"LARP_DEPTH_OF_FIELD","cat":"Screen effects"},{"key":"first_person","section":"picture","label":"First-person view","desc":"Switches to the character's view on foot and while driving. F7 also toggles it. Game build 1.0.2.1 only.","values":["default","off","on"],"effect":"at once","env":"LARP_FIRST_PERSON","cat":"World & CPU load"},{"key":"vignette","section":"picture","label":"Vignette","desc":"Experimental. Off: the corners of the picture are not darkened (the final pass runs a little slower).","values":["default","off","on"],"effect":"at the next start (the title's shaders are translated with it once, at start)","env":"LARP_VIGNETTE","cat":"Screen effects"},{"key":"aim_vignette","section":"picture","label":"Aim and speed vignette","desc":"Experimental, game build 1.0.2.1 only. Off: no dark vignette when aiming or moving fast; the exposure then stays as it is too.","values":["default","off","on"],"effect":"at the next start (the title's code is patched for it once, before it runs)","env":"LARP_AIM_VIGNETTE","cat":"Screen effects"},{"key":"dark_edges","section":"picture","label":"Dark screen edges","desc":"Experimental, partial: if square blocks show, turn it back on. Off: the top, bottom and sides are not darkened.","values":["default","off","on"],"effect":"at the next start (the title's shaders are translated with it once, at start)","env":"LARP_DARK_EDGES","cat":"Screen effects"},{"key":"heat_haze","section":"picture","label":"Heat haze","desc":"Experimental. Off: skips heat shimmer distortion while keeping sky and atmosphere intact.","values":["default","off","on"],"effect":"at the next start (the title's shaders are translated with it once, at start)","env":"LARP_HEAT_HAZE","cat":"Screen effects"},{"key":"draw_scale","section":"picture","label":"Draw distance scale","desc":"Scales object and grass detail distances and raises small-object culling below 100% to cut CPU draw calls live.","values":["default","20%","30%","40%","50%","60%","70%","80%","90%","100%","125%","150%"],"effect":"at once","env":"LARP_DRAW_SCALE","cat":"World & CPU load"},{"key":"crowd_density","section":"picture","label":"Crowd density","desc":"Scales ambient pedestrian and scenario spawn density live (0% to 150%) to cut CPU AI and draw load (1.0.2.1).","values":["default","0%","10%","25%","40%","50%","65%","75%","85%","100%","125%","150%"],"effect":"at once","env":"LARP_CROWD_DENSITY","cat":"World & CPU load"},{"key":"traffic_density","section":"picture","label":"Traffic density","desc":"Scales road and parked vehicle spawn density live (0% to 150%) to cut CPU simulation and draw load (1.0.2.1).","values":["default","0%","10%","25%","40%","50%","65%","75%","85%","100%","125%","150%"],"effect":"at once","env":"LARP_TRAFFIC_DENSITY","cat":"World & CPU load"},{"key":"scaling_mode","section":"picture","label":"Render scale (title's)","desc":"The title's own render size as a part of the output size; while DLSS or FSR upscales its size is used instead.","values":["default","1/1","1/2","2/3","3/4","4/5","5/6","7/8","9/10","11/12","14/15","29/30"],"effect":"at once: the title makes its renderer's resources again","env":null,"cat":"Upscaling & frame generation"},{"key":"taa","section":"picture","label":"Temporal anti-aliasing","desc":"The title's temporal anti-aliasing: 0 turns it off, above 0 on (1 is the title's default).","values":["default","0","1","2"],"effect":"at once: the title makes its renderer's resources again","env":null,"cat":"Upscaling & frame generation"},{"key":"motion_blur","section":"picture","label":"Motion blur","desc":"The title's motion blur.","values":["default","off","on"],"effect":"at once: the title makes its renderer's resources again","env":null,"cat":"Screen effects"},{"key":"motion_blur_limit","section":"picture","label":"Motion blur limit","desc":"Longest blur, the limit of the motion blur's length (the title's default is 16).","values":["default","4","8","12","16","24","32"],"effect":"at once","env":null,"cat":"Screen effects"},{"key":"motion_blur_scale","section":"picture","label":"Motion blur scale","desc":"Strength of the motion blur, a factor on its length (the title's default is 1).","values":["default","0.25","0.5","0.75","1","1.5","2"],"effect":"at once","env":null,"cat":"Screen effects"},{"key":"gamma","section":"picture","label":"Gamma","desc":"The picture's gamma, 2.4 at the title's default of 15 (gamma x 0.0533 + 1.6).","values":["default","0","1","2","3","4","5","6","7","8","9","10","11","12","13","14","15","16","17","18","19","20","21","22","23","24","25","26","27","28","29","30"],"effect":"at once","env":null,"cat":"Display"},{"key":"sync_interval","section":"picture","label":"Sync interval","desc":"Display refreshes a frame; it sets the frame rate only while the frame-rate cap is 0.","values":["default","1","2","3","4"],"effect":"at once: the title makes its renderer's resources again","env":null,"cat":"Display"},{"key":"desired_fps","section":"untested","label":"Desired frame rate","desc":"A frame rate the title keeps beside the cap; no reader of it was found.","values":["default","30","40","60"],"effect":"at once","env":null,"cat":"World & CPU load"},{"key":"directional_shadow_quality","section":"untested","label":"Sun shadow quality","desc":"Quality of the sun's shadows.","values":["default","low","medium","high","ultra"],"effect":"at once: the title makes its renderer's resources again","env":null,"cat":"Lighting & shadows"},{"key":"global_illumination_quality","section":"untested","label":"Global illumination quality","desc":"Quality of the global illumination.","values":["default","low","medium","high","ultra"],"effect":"at once: the title makes its renderer's resources again","env":null,"cat":"Lighting & shadows"},{"key":"graphics_quality_preset","section":"untested","label":"Graphics quality preset","desc":"The title's graphics preset number; no reader of it was found.","values":["default","0","1","2","3"],"effect":"at once","env":null,"cat":"World & CPU load"},{"key":"lighting_quality","section":"untested","label":"Lighting quality","desc":"Quality of the lighting.","values":["default","low","medium","high","ultra"],"effect":"at once","env":null,"cat":"Lighting & shadows"},{"key":"local_shadow_quality","section":"untested","label":"Local shadow quality","desc":"Quality of the shadows of local lights.","values":["default","low","medium","high","ultra"],"effect":"at once: the title makes its renderer's resources again","env":null,"cat":"Lighting & shadows"},{"key":"mirror_quality","section":"untested","label":"Mirror quality","desc":"Quality of mirror reflections.","values":["default","low","medium","high","ultra"],"effect":"at once: the title makes its renderer's resources again","env":null,"cat":"Ray tracing & reflections"},{"key":"particle_quality","section":"untested","label":"Particle quality","desc":"Quality of particles.","values":["default","low","medium","high","ultra"],"effect":"at once","env":null,"cat":"Water, fog & particles"},{"key":"reflection_quality","section":"untested","label":"Reflection quality","desc":"Quality of reflections.","values":["default","low","medium","high","ultra"],"effect":"at once: the title makes its renderer's resources again","env":null,"cat":"Ray tracing & reflections"},{"key":"subsurface_scatter_quality","section":"untested","label":"Subsurface scattering","desc":"Quality of subsurface scattering (skin and the like).","values":["default","low","medium","high","ultra"],"effect":"at once: the title makes its renderer's resources again","env":null,"cat":"Lighting & shadows"},{"key":"tessellation","section":"untested","label":"Tessellation","desc":"Tessellation level.","values":["default","low","medium","high","ultra"],"effect":"at once","env":null,"cat":"Detail & distance"},{"key":"texture_quality","section":"untested","label":"Texture quality","desc":"Texture quality; no reader of it was found.","values":["default","low","medium","high","ultra"],"effect":"at once","env":null,"cat":"Textures & streaming"},{"key":"volumetrics_quality","section":"untested","label":"Volumetrics quality","desc":"Quality of volumetric effects (fog, light shafts).","values":["default","low","medium","high","ultra"],"effect":"at once","env":null,"cat":"Water, fog & particles"},{"key":"water_quality","section":"untested","label":"Water quality","desc":"Quality of water.","values":["default","low","medium","high","ultra"],"effect":"at once","env":null,"cat":"Water, fog & particles"},{"key":"async_compute_enabled","section":"untested","label":"Asynchronous compute","desc":"Lets the title run work on its asynchronous compute queue.","values":["default","off","on"],"effect":"at once","env":null,"cat":"Engine internals"},{"key":"alpha_transmission","section":"untested","label":"Light through thin surfaces","desc":"Quality of light through thin surfaces (leaves, cloth).","values":["default","low","medium","high","ultra"],"effect":"at once","env":null,"cat":"Lighting & shadows"},{"key":"bvh_quality","section":"untested","label":"Ray-tracing structure quality","desc":"Quality of the ray-tracing structures.","values":["default","low","medium","high","ultra"],"effect":"at once","env":null,"cat":"Ray tracing & reflections"},{"key":"damage_models_enabled","section":"untested","label":"Damage models","desc":"Damage models of vehicles and objects.","values":["default","off","on"],"effect":"at once","env":null,"cat":"World & CPU load"},{"key":"decal_quality","section":"untested","label":"Decal quality","desc":"Quality of decals.","values":["default","low","medium","high","ultra"],"effect":"at once","env":null,"cat":"Detail & distance"},{"key":"decoration_resolution_shift","section":"untested","label":"Decoration texture shift","desc":"Resolution of decoration textures, as a power-of-two shift down.","values":["default","0","1","2","3"],"effect":"at once: the title makes its renderer's resources again","env":null,"cat":"Textures & streaming"},{"key":"deepsurface_quality","section":"untested","label":"Deep surface quality","desc":"Quality of deep surfaces (snow, mud, sand that deforms).","values":["default","low","medium","high","ultra"],"effect":"at once: the title makes its renderer's resources again","env":null,"cat":"Detail & distance"},{"key":"directional_screen_space_shadow_quality","section":"untested","label":"Sun screen-space shadows","desc":"Quality of the sun's screen-space shadows.","values":["default","0","1","2","3"],"effect":"at once","env":null,"cat":"Lighting & shadows"},{"key":"fur_display_quality","section":"untested","label":"Fur display quality","desc":"Quality of fur.","values":["default","low","medium","high","ultra"],"effect":"at once","env":null,"cat":"Detail & distance"},{"key":"grass_lod","section":"untested","label":"Grass detail distance","desc":"Distance scale of grass detail.","values":["default","0.25","0.5","0.75","1","1.5","2","4"],"effect":"at once","env":null,"cat":"Detail & distance"},{"key":"hair_gpu_memory_budget","section":"untested","label":"Hair memory budget","desc":"Memory budget of hair on the card.","values":["default","low","medium","high","ultra"],"effect":"at once","env":null,"cat":"Detail & distance"},{"key":"hair_simulation_quality","section":"untested","label":"Hair simulation quality","desc":"Quality of the hair simulation.","values":["default","low","medium","high","ultra"],"effect":"at once","env":null,"cat":"Detail & distance"},{"key":"lod_scale","section":"untested","label":"Object detail distance","desc":"Distance scale of object detail.","values":["default","0.25","0.5","0.75","1","1.5","2","4"],"effect":"at once","env":null,"cat":"Detail & distance"},{"key":"tex_lod_scale_global","section":"untested","label":"Texture distance, all","desc":"Texture detail distance scale, all textures.","values":["default","0.25","0.5","0.75","1","1.5","2","4"],"effect":"at once","env":null,"cat":"Textures & streaming"},{"key":"tex_lod_scale_mat_high","section":"untested","label":"Texture distance, high mat","desc":"Texture detail distance scale, high-detail materials.","values":["default","0.0625","0.125","0.1875","0.25","0.375","0.5","1"],"effect":"at once","env":null,"cat":"Textures & streaming"},{"key":"tex_lod_scale_mat_med","section":"untested","label":"Texture distance, medium mat","desc":"Texture detail distance scale, medium-detail materials.","values":["default","0.125","0.25","0.375","0.5","0.75","1","2"],"effect":"at once","env":null,"cat":"Textures & streaming"},{"key":"tex_lod_scale_mat_low","section":"untested","label":"Texture distance, low mat","desc":"Texture detail distance scale, low-detail materials.","values":["default","0.25","0.5","0.75","1","1.5","2","4"],"effect":"at once","env":null,"cat":"Textures & streaming"},{"key":"tex_lod_scale_buildings","section":"untested","label":"Texture distance, buildings","desc":"Texture detail distance scale, buildings.","values":["default","0.25","0.5","0.75","1","1.5","2","4"],"effect":"at once","env":null,"cat":"Textures & streaming"},{"key":"tex_lod_scale_objects","section":"untested","label":"Texture distance, objects","desc":"Texture detail distance scale, objects.","values":["default","0.25","0.5","0.75","1","1.5","2","4"],"effect":"at once","env":null,"cat":"Textures & streaming"},{"key":"tex_lod_scale_hd","section":"untested","label":"Texture distance, HD models","desc":"Texture detail distance scale, high-detail models.","values":["default","0.25","0.5","0.75","1","1.5","2","4"],"effect":"at once","env":null,"cat":"Textures & streaming"},{"key":"tex_lod_scale_orphan_hd","section":"untested","label":"Texture distance, lone HD","desc":"Texture detail distance scale, high-detail models without a parent.","values":["default","0.25","0.5","0.75","1","1.5","2","4"],"effect":"at once","env":null,"cat":"Textures & streaming"},{"key":"tex_lod_scale_lod","section":"untested","label":"Texture distance, distant","desc":"Texture detail distance scale, distant models.","values":["default","0.5","1","1.5","2","3","4","8"],"effect":"at once","env":null,"cat":"Textures & streaming"},{"key":"tex_lod_scale_slod1","section":"untested","label":"Texture distance, far 1","desc":"Texture detail distance scale, far models, level 1.","values":["default","1","2","3","4","6","8","16"],"effect":"at once","env":null,"cat":"Textures & streaming"},{"key":"tex_lod_scale_slod2","section":"untested","label":"Texture distance, far 2","desc":"Texture detail distance scale, far models, level 2.","values":["default","2","4","6","8","12","16","32"],"effect":"at once","env":null,"cat":"Textures & streaming"},{"key":"tex_lod_scale_slod3","section":"untested","label":"Texture distance, far 3","desc":"Texture detail distance scale, far models, level 3.","values":["default","4","8","12","16","24","32","64"],"effect":"at once","env":null,"cat":"Textures & streaming"},{"key":"tex_lod_scale_slod4","section":"untested","label":"Texture distance, far 4","desc":"Texture detail distance scale, far models, level 4.","values":["default","8","16","24","32","48","64","128"],"effect":"at once","env":null,"cat":"Textures & streaming"},{"key":"small_cull_threshold","section":"untested","label":"Small object cull size","desc":"Size under which small objects are not drawn.","values":["default","0","0.5","1","2","4"],"effect":"at once","env":null,"cat":"Detail & distance"},{"key":"max_tex_upgrades_per_frame","section":"untested","label":"Texture upgrades a frame","desc":"Texture detail upgrades the streamer makes a frame at most.","values":["default","1","2","5","10","20","40"],"effect":"at once","env":null,"cat":"Textures & streaming"},{"key":"texture_streaming_quality","section":"untested","label":"Texture streaming quality","desc":"Quality of texture streaming.","values":["default","low","medium","high","ultra"],"effect":"at once","env":null,"cat":"Textures & streaming"},{"key":"lens_flares_screen_res_div_exponent","section":"untested","label":"Lens flare resolution shift","desc":"Resolution of lens flares, as a power-of-two division of the screen.","values":["default","0","1","2","3","4"],"effect":"at once","env":null,"cat":"Screen effects"},{"key":"ped_max_texture_quality","section":"untested","label":"People texture limit","desc":"Highest texture quality of people.","values":["default","low","medium","high","ultra"],"effect":"at once","env":null,"cat":"Textures & streaming"},{"key":"ped_prop_max_texture_quality","section":"untested","label":"People props texture limit","desc":"Highest texture quality of people's props.","values":["default","low","medium","high","ultra"],"effect":"at once","env":null,"cat":"Textures & streaming"},{"key":"pom_quality","section":"untested","label":"Parallax occlusion quality","desc":"Quality of parallax occlusion mapping.","values":["default","low","medium","high","ultra"],"effect":"at once","env":null,"cat":"Detail & distance"},{"key":"rt_directional_shadows","section":"untested","label":"Ray-traced sun shadows","desc":"Ray-traced shadows of the sun.","values":["default","low","medium","high","ultra"],"effect":"at once","env":null,"cat":"Ray tracing & reflections"},{"key":"rt_local_shadows","section":"untested","label":"Ray-traced local shadows","desc":"Ray-traced shadows of local lights.","values":["default","low","medium","high","ultra"],"effect":"at once","env":null,"cat":"Ray tracing & reflections"},{"key":"rt_lod_light_shadows","section":"untested","label":"Ray-traced distant lights","desc":"Ray-traced shadows of distant lights.","values":["default","off","on"],"effect":"at once","env":null,"cat":"Ray tracing & reflections"},{"key":"rt_dynamic_shadows","section":"untested","label":"Ray-traced moving shadows","desc":"Ray-traced shadows of moving objects.","values":["default","off","on"],"effect":"at once","env":null,"cat":"Ray tracing & reflections"},{"key":"shadow_alpha_shadow_quality","section":"untested","label":"See-through shadow quality","desc":"Quality of shadows of see-through surfaces.","values":["default","low","medium","high","ultra"],"effect":"at once","env":null,"cat":"Lighting & shadows"},{"key":"shadow_alpha_tinted_shadows","section":"untested","label":"Tinted see-through shadows","desc":"Tinted shadows of see-through surfaces.","values":["default","off","on"],"effect":"at once","env":null,"cat":"Lighting & shadows"},{"key":"shadow_grass_shadows","section":"untested","label":"Grass shadows","desc":"Quality of grass shadows.","values":["default","low","medium","high","ultra"],"effect":"at once","env":null,"cat":"Lighting & shadows"},{"key":"shadow_long_shadows","section":"untested","label":"Long shadows","desc":"Long shadows.","values":["default","off","on"],"effect":"at once","env":null,"cat":"Lighting & shadows"},{"key":"shadow_particle_shadows","section":"untested","label":"Particle shadows","desc":"Shadows of particles.","values":["default","off","on"],"effect":"at once","env":null,"cat":"Lighting & shadows"},{"key":"shadow_soft_shadows","section":"untested","label":"Soft shadows","desc":"Soft shadows.","values":["default","low","medium","high","ultra"],"effect":"at once: the title makes its renderer's resources again","env":null,"cat":"Lighting & shadows"},{"key":"sharpen_intensity","section":"untested","label":"Sharpening strength (adv.)","desc":"A second sharpening strength, of the advanced part; no reader of it was found.","values":["default","0","0.25","0.5","0.75","1","1.25","1.5","2"],"effect":"at once","env":null,"cat":"Screen effects"},{"key":"ssro_sample_count","section":"untested","label":"Screen-space samples","desc":"Samples of the screen-space reflection and occlusion.","values":["default","1","2","4","8"],"effect":"at once","env":null,"cat":"Lighting & shadows"},{"key":"transfer_queues_enabled","section":"untested","label":"Transfer queues","desc":"Lets the title use its transfer queues.","values":["default","off","on"],"effect":"at once","env":null,"cat":"Engine internals"},{"key":"tree_quality","section":"untested","label":"Tree quality","desc":"Quality of trees.","values":["default","low","medium","high","ultra"],"effect":"at once","env":null,"cat":"Detail & distance"},{"key":"tree_tessellation_enabled","section":"untested","label":"Tree tessellation","desc":"Tessellation of trees.","values":["default","off","on"],"effect":"at once","env":null,"cat":"Detail & distance"},{"key":"imposter_quality","section":"untested","label":"Imposter quality","desc":"Quality of imposters (flat stand-ins for distant objects).","values":["default","low","medium","high","ultra"],"effect":"at once","env":null,"cat":"Detail & distance"},{"key":"vehicle_lod_bias","section":"untested","label":"Vehicle detail bias","desc":"Detail bias of vehicles.","values":["default","-1","-0.5","0","0.5","1"],"effect":"at once","env":null,"cat":"Detail & distance"},{"key":"vehicle_max_texture_quality","section":"untested","label":"Vehicle texture limit","desc":"Highest texture quality of vehicles.","values":["default","low","medium","high","ultra"],"effect":"at once","env":null,"cat":"Textures & streaming"},{"key":"vehicle_hd_count","section":"untested","label":"High-detail vehicles","desc":"Vehicles in high detail at once.","values":["default","0","1","2","3","4","6","8"],"effect":"at once","env":null,"cat":"Detail & distance"},{"key":"volumetrics_lighting_quality","section":"untested","label":"Volumetric lighting quality","desc":"Quality of the lighting of volumetric effects.","values":["default","low","medium","high","ultra"],"effect":"at once: the title makes its renderer's resources again","env":null,"cat":"Water, fog & particles"},{"key":"volumetrics_raymarch_resolution_unclamped","section":"untested","label":"Volumetric full resolution","desc":"Ray marching of volumetric effects at an unclamped resolution.","values":["default","off","on"],"effect":"at once: the title makes its renderer's resources again","env":null,"cat":"Water, fog & particles"},{"key":"water_lighting_quality","section":"untested","label":"Water lighting quality","desc":"Quality of the lighting of water.","values":["default","low","medium","high","ultra"],"effect":"at once: the title makes its renderer's resources again","env":null,"cat":"Water, fog & particles"},{"key":"water_reflection_res_x","section":"untested","label":"Water reflection width","desc":"Width of the water reflection.","values":["default","256","512","1024","2048"],"effect":"at once","env":null,"cat":"Water, fog & particles"},{"key":"water_reflection_res_y","section":"untested","label":"Water reflection height","desc":"Height of the water reflection.","values":["default","128","256","512","1024"],"effect":"at once","env":null,"cat":"Water, fog & particles"},{"key":"water_reflection_ssr","section":"untested","label":"Water screen-space reflection","desc":"Screen-space reflections on water.","values":["default","off","on"],"effect":"at once","env":null,"cat":"Water, fog & particles"},{"key":"water_simulation_quality","section":"untested","label":"Water simulation quality","desc":"Quality of the water simulation.","values":["default","low","medium","high","ultra"],"effect":"at once: the title makes its renderer's resources again","env":null,"cat":"Water, fog & particles"},{"key":"water_surface_wave_sim_quality","section":"untested","label":"Water wave simulation","desc":"Quality of the water surface wave simulation.","values":["default","low","medium","high","ultra"],"effect":"at once","env":null,"cat":"Water, fog & particles"},{"key":"water_tessellation_quality","section":"untested","label":"Water tessellation","desc":"Tessellation of water.","values":["default","low","medium","high","ultra"],"effect":"at once","env":null,"cat":"Water, fog & particles"},{"key":"rain_fix","section":"picture","label":"Rain Fix","desc":"Opt-in fix that turns seasonal wet weather into proper falling rain and keeps rain matched to the weather. Default follows the launcher's toggle; On or Off overrides it at once. Missions and cutscenes keep their own weather.","values":["default","off","on"],"effect":"at once","env":null,"cat":"Water, fog & particles"},{"key":"weapon_max_texture_quality","section":"untested","label":"Weapon texture limit","desc":"Highest texture quality of weapons.","values":["default","low","medium","high","ultra"],"effect":"at once","env":null,"cat":"Textures & streaming"},{"key":"world_height_shadow_quality","section":"untested","label":"Height-map shadow quality","desc":"Quality of the world height-map shadows.","values":["default","0","1","2","3"],"effect":"at once","env":null,"cat":"Lighting & shadows"},{"key":"map_msaa","section":"untested","label":"Map multisampling","desc":"Multisampling of the map.","values":["default","off","on"],"effect":"at once","env":null,"cat":"Detail & distance"},{"key":"vrs_enabled","section":"untested","label":"Variable-rate shading","desc":"Variable-rate shading.","values":["default","off","on"],"effect":"at once","env":null,"cat":"Lighting & shadows"},{"key":"timecycle_quality","section":"untested","label":"Time-of-day quality","desc":"Quality of the time-of-day effects.","values":["default","low","medium","high","ultra"],"effect":"at once","env":null,"cat":"Lighting & shadows"},{"key":"manual_mip_bias","section":"untested","label":"Texture level bias","desc":"Texture level bias added by hand (below 0 sharper, above 0 blurrier).","values":["default","-2","-1","-0.5","0","0.5","1"],"effect":"at once","env":null,"cat":"Textures & streaming"},{"key":"left_stick_sensitivity","section":"picture","label":"Left stick sensitivity","desc":"Controller only. How far a full push of the left stick moves or steers. Below 100% you walk and steer less at full push; above 100% you reach full speed sooner. Game default is 100%. Menus always use the original stick response.","values":["default","25%","50%","60%","70%","80%","90%","100%","110%","120%","130%","140%","150%","175%","200%"],"effect":"at once","env":null,"cat":"Controller"},{"key":"left_stick_curve","section":"picture","label":"Left stick curve","desc":"Controller only. Quadratic makes small stick moves gentler (finer control) but a full push still does the full amount. Game default is linear. Menus always use the original stick response.","values":["default","linear","quadratic"],"effect":"at once","env":null,"cat":"Controller"},{"key":"right_stick_sensitivity","section":"picture","label":"Right stick sensitivity","desc":"Controller only. How fast a full push of the right stick turns the camera. Below 100% is slower, above is faster. Game default is 100%. Menus always use the original stick response.","values":["default","25%","50%","60%","70%","80%","90%","100%","110%","120%","130%","140%","150%","175%","200%"],"effect":"at once","env":null,"cat":"Controller"},{"key":"right_stick_curve","section":"picture","label":"Right stick curve","desc":"Controller only. Quadratic makes small camera moves gentler for finer aiming but keeps full-speed turning at full push. Game default is linear. Menus always use the original stick response.","values":["default","linear","quadratic"],"effect":"at once","env":null,"cat":"Controller"}],"categories":["Display","Controller","Upscaling & frame generation","Screen effects","World & CPU load","Textures & streaming","Detail & distance","Lighting & shadows","Ray tracing & reflections","Water, fog & particles","Engine internals"]}''')
+APP_VERSION = "2.27.0"
+SCHEMA = json.loads(r'''{"schema":[{"key":"display_mode","section":"picture","label":"Window mode","desc":"Borderless: fills the whole monitor with Direct Flip and instant Alt+Tab (default). Windowed: standard movable window with a frame. Alt+Enter toggles while playing.","values":["default","borderless","windowed"],"effect":"at once","env":"LARP_DISPLAY_MODE","cat":"Display"},{"key":"first_person_fov","section":"picture","label":"First-person field of view","desc":"Base horizontal field of view in first person, at 16:9. Zooming still works.","values":["default","70","71","72","73","74","75","76","77","78","79","80","81","82","83","84","85","86","87","88","89","90","91","92","93","94","95","96","97","98","99","100","101","102","103","104","105","106","107","108","109","110","111","112","113","114","115","116","117","118","119","120"],"effect":"at once","env":null,"cat":"Display"},{"key":"panel_scale","section":"picture","label":"Performance overlay size","desc":"Size of the F9 performance overlay and its text. Large sizes shrink to fit the screen.","values":["default","75%","100%","125%","150%","200%"],"effect":"at once","env":"LARP_PANEL_SCALE","cat":"Display"},{"key":"panel_position","section":"picture","label":"Performance overlay position","desc":"Which corner of the screen shows the F9 performance overlay. Game default is top left.","values":["default","top-left","top-right","bottom-left","bottom-right"],"effect":"at once","env":"LARP_PANEL_POSITION","cat":"Display"},{"key":"menu_scale","section":"picture","label":"Settings menu size","desc":"Size of the F10 settings menu and its text. It stays centered. Game default is 100%.","values":["default","75%","80%","85%","90%","95%","100%","105%","110%","115%"],"effect":"at once","env":"LARP_MENU_SCALE","cat":"Display"},{"key":"overlay_opacity","section":"picture","label":"Overlay opacity","desc":"How see-through F9, F10 and VODKA's notices are. Lower shows more of the game behind them; text stays solid. Game default is 80%.","values":["default","40%","45%","50%","55%","60%","65%","70%","75%","80%","85%","90%","95%","100%"],"effect":"at once","env":"LARP_OVERLAY_OPACITY","cat":"Display"},{"key":"perf_alerts","section":"picture","label":"Perf Alerts","desc":"VODKA's on-screen warning when video memory, RAM or shader compiling hurts fps (F11 hides it). Auto warns only on sustained problems; Always also shows what limits fps at the top; Off shows none.","values":["default","auto","always","off"],"effect":"at once","env":null,"cat":"Display"},{"key":"hdr","section":"picture","label":"HDR10","desc":"HDR10 output (BT.2020 PQ). Requires Windows HDR turned on for your display; falls back cleanly to SDR otherwise.","values":["default","off","on"],"effect":"at the next start (the title queries HDR capability once at startup)","env":"LARP_HDR","cat":"Display"},{"key":"hdr_peak_brightness","section":"picture","label":"HDR peak brightness","desc":"Brightest highlights in HDR, in nits. Set it to your display's peak brightness. The game's default is 1000. Only matters with HDR10 on.","values":["default","400","500","600","700","800","900","1000","1100","1200","1300","1400","1500","1600","1700","1800","1900","2000","2500","3000","4000"],"effect":"at once","env":null,"cat":"Display"},{"key":"hdr_black_level","section":"picture","label":"HDR black level","desc":"How dark the shadows get in HDR. Lower gives deeper blacks. The game's default is 50. Only matters with HDR10 on.","values":["default","0","5","10","15","20","25","30","35","40","45","50","55","60","65","70","75","80","85","90","95","100"],"effect":"at once","env":null,"cat":"Display"},{"key":"hdr_brightness","section":"picture","label":"HDR brightness","desc":"Overall brightness of the picture in HDR. Highlights stay under the peak brightness. The game's default is 50. Only matters with HDR10 on.","values":["default","0","5","10","15","20","25","30","35","40","45","50","55","60","65","70","75","80","85","90","95","100"],"effect":"at once","env":null,"cat":"Display"},{"key":"hdr_paper_white","section":"picture","label":"HDR HUD brightness","desc":"Brightness of the HUD, the game's menus and the F9 and F10 overlays in HDR, in nits. The default is 150. Only matters with HDR10 on.","values":["default","80","100","120","150","180","203","250","300","400","500"],"effect":"at once","env":"LARP_HDR_PAPER_WHITE","cat":"Display"},{"key":"frame_rate","section":"picture","label":"Frame-rate cap","desc":"Frames a second the title aims for: the frame interval it asks for and the least step of its game clock.","values":["default","20","30","40","60","120"],"effect":"at once","env":"LARP_FRAME_RATE","cat":"Display"},{"key":"upscaler","section":"picture","label":"Upscaler","desc":"What upscales the picture: NVIDIA DLSS, or AMD FSR (FSR 4 on the AMD cards that have it, else FSR 3.1), in place of the title's own, which renders at two thirds of the output size (off).","values":["default","off","dlss","fsr","xess"],"effect":"at once: the title makes its renderer's resources again","env":"LARP_UPSCALER","cat":"Upscaling & frame generation"},{"key":"upscaler_mode","section":"picture","label":"Upscaler mode","desc":"Render size while DLSS or FSR upscales, each side as a part of the output's: native 1.0 (DLAA under DLSS, Native AA under FSR; Series X only, needs the most VRAM), ultra quality 0.77, quality 0.667, balanced 0.58, performance 0.5, ultra performance 0.333, to the nearest multiple of 16 pixels.","values":["default","native","ultra quality","quality","balanced","performance","ultra performance"],"effect":"at once: the title makes its renderer's resources again","env":"LARP_UPSCALER_SCALE","cat":"Upscaling & frame generation"},{"key":"upscaler_sharpening","section":"picture","label":"Upscaler sharpening","desc":"Sharpening strength for the upscaled picture (off to 1.0). RCAS or NIS work with DLSS and FSR; CAS with DLSS only.","values":["default","off","0.1","0.2","0.3","0.4","0.5","0.6","0.7","0.8","0.9","1"],"effect":"at once","env":"LARP_SHARPENING","cat":"Upscaling & frame generation"},{"key":"upscaler_sharpener","section":"picture","label":"Sharpening filter","desc":"Which sharpening filter runs on the upscaled picture: AMD RCAS (default; anti-ringing and denoise), NVIDIA NIS (VODKA 0.8.0+), both with DLSS or FSR, or AMD CAS (micro-contrast, DLSS only). Switches live.","values":["default","rcas","cas","nis"],"effect":"at once","env":"LARP_SHARPENER","cat":"Upscaling & frame generation"},{"key":"ray_reconstruction","section":"picture","label":"Ray Reconstruction","desc":"Use DLSS to denoise ray-traced reflections and shadows. Requires nvngx_dlssd.dll. The title's spatial filters are configured at startup.","values":["default","off","on"],"effect":"at once","env":"LARP_RR","cat":"Upscaling & frame generation"},{"key":"neural_rendering","section":"picture","label":"Neural Rendering (DLSS 5)","desc":"Experimental, off by default. Redraws lighting and detail with NVIDIA's neural model. Costs fps and video memory. Needs native Windows, an upscaler, and the Neural Rendering download from VODKA's Get Runtimes (System). RTX 50 uses NVIDIA's signed runtime; RTX 20/30/40 use a hash-pinned openNR loader and NVIDIA driver 610.88+.","values":["default","off","on"],"effect":"at once","env":null,"cat":"Upscaling & frame generation"},{"key":"neural_rendering_scale","section":"picture","label":"Neural Rendering resolution","desc":"Resolution the Neural Rendering model works at. Lower takes less GPU work and less fine detail; the display resolution stays the same. Only matters with Neural Rendering on.","values":["default","100%","75%","50%","25%"],"effect":"at once","env":null,"cat":"Upscaling & frame generation"},{"key":"frame_generation","section":"picture","label":"Frame generation","desc":"Pictures generated between the title's frames: one, two or three to each (2x to 4x; FSR is 2x; XeSS is 2x on NVIDIA/AMD and up to 4x on Intel Arc). Needs DLSS, FSR or XeSS upscaling.","values":["default","off","2x","3x","4x"],"effect":"at once","env":"LARP_FRAME_GENERATION","cat":"Upscaling & frame generation"},{"key":"frame_generator","section":"picture","label":"Frame generator","desc":"What generates the pictures between the title's frames: NVIDIA DLSS frame generation (Streamline; RTX 40/50 or MFG-Unlocker), AMD FSR (2x on any card), or Intel XeSS (2x on NVIDIA/AMD, 2x-4x on Intel Arc; libxess_fg.dll + libxell.dll in xess\\ beside vodka.exe; takes effect on restart).","values":["default","dlss","fsr","xess"],"effect":"at once","env":"LARP_FRAME_GENERATOR","cat":"Upscaling & frame generation"},{"key":"reflex","section":"picture","label":"NVIDIA Reflex","desc":"The driver starts each frame's game tick as late as the card can take the frame, so what the pad does shows sooner. Boost also holds the card at its highest clock. NVIDIA cards.","values":["default","off","on","boost"],"effect":"at once","env":"LARP_REFLEX","cat":"Upscaling & frame generation"},{"key":"frame_warp","section":"picture","label":"Reflex 2 Frame Warp (experimental)","desc":"Experimental, off by default. Warps each finished frame to your latest camera aim right before it's shown, for lower input lag; the HUD isn't warped. NVIDIA RTX only, needs an upscaler, and works alone or with DLSS frame generation (not FSR or XeSS frame generation). Needs NVIDIA's nvngx_latewarp.dll: install \"NVIDIA Reflex 2 Frame Warp\" from VODKA's System \u2192 Get Runtimes (VODKA 0.7.5+).","values":["default","off","on"],"effect":"at once","env":null,"cat":"Upscaling & frame generation"},{"key":"frame_warp_reach","section":"picture","label":"Frame Warp reach","desc":"How far (in degrees) Frame Warp may turn a frame; it uses less in third person, in vehicles and at low fps. Above 1.9\u00b0 leaves NVIDIA's cleanest setting and edges smear more. Only matters with Frame Warp on.","values":["default","1.0","1.5","1.9","2.5","3.0","4.0"],"effect":"at once","env":"LARP_FRAME_WARP_MAX_DEG","cat":"Upscaling & frame generation"},{"key":"texture_detail","section":"picture","label":"Texture detail","desc":"Streamed textures one or two levels coarser than the title asks for, at every distance: each level down takes about three quarters off the nearest textures' memory on the card. For a card whose memory fills (the VRAM row of the panel, F9).","values":["default","full","1 level down","2 levels down"],"effect":"at once","env":"LARP_TEXTURE_DETAIL","cat":"Textures & streaming"},{"key":"depth_of_field","section":"picture","label":"Depth of field","desc":"Experimental. Off: no depth-of-field blur, everything stays in focus.","values":["default","off","on"],"effect":"at the next start (the title's shaders are translated with it once, at start)","env":"LARP_DEPTH_OF_FIELD","cat":"Screen effects"},{"key":"first_person","section":"picture","label":"First-person view","desc":"Switches to the character's view on foot and while driving. F7 also toggles it. Game build 1.0.2.1 only.","values":["default","off","on"],"effect":"at once","env":"LARP_FIRST_PERSON","cat":"World & CPU load"},{"key":"vignette","section":"picture","label":"Vignette","desc":"Experimental. Off: the corners of the picture are not darkened (the final pass runs a little slower).","values":["default","off","on"],"effect":"at the next start (the title's shaders are translated with it once, at start)","env":"LARP_VIGNETTE","cat":"Screen effects"},{"key":"aim_vignette","section":"picture","label":"Aim and speed vignette","desc":"Experimental, game build 1.0.2.1 only. Off: no dark vignette when aiming or moving fast; the exposure then stays as it is too.","values":["default","off","on"],"effect":"at the next start (the title's code is patched for it once, before it runs)","env":"LARP_AIM_VIGNETTE","cat":"Screen effects"},{"key":"dark_edges","section":"picture","label":"Dark screen edges","desc":"Experimental, partial: if square blocks show, turn it back on. Off: the top, bottom and sides are not darkened.","values":["default","off","on"],"effect":"at the next start (the title's shaders are translated with it once, at start)","env":"LARP_DARK_EDGES","cat":"Screen effects"},{"key":"heat_haze","section":"picture","label":"Heat haze","desc":"Experimental. Off: skips heat shimmer distortion while keeping sky and atmosphere intact.","values":["default","off","on"],"effect":"at the next start (the title's shaders are translated with it once, at start)","env":"LARP_HEAT_HAZE","cat":"Screen effects"},{"key":"draw_scale","section":"picture","label":"Draw distance scale","desc":"Scales object and grass detail distances and raises small-object culling below 100% to cut CPU draw calls live.","values":["default","20%","30%","40%","50%","60%","70%","80%","90%","100%","125%","150%"],"effect":"at once","env":"LARP_DRAW_SCALE","cat":"World & CPU load"},{"key":"crowd_density","section":"picture","label":"Crowd density","desc":"Scales ambient pedestrian and scenario spawn density live (0% to 150%) to cut CPU AI and draw load (1.0.2.1).","values":["default","0%","10%","25%","40%","50%","65%","75%","85%","100%","125%","150%"],"effect":"at once","env":"LARP_CROWD_DENSITY","cat":"World & CPU load"},{"key":"traffic_density","section":"picture","label":"Traffic density","desc":"Scales road and parked vehicle spawn density live (0% to 150%) to cut CPU simulation and draw load (1.0.2.1).","values":["default","0%","10%","25%","40%","50%","65%","75%","85%","100%","125%","150%"],"effect":"at once","env":"LARP_TRAFFIC_DENSITY","cat":"World & CPU load"},{"key":"scaling_mode","section":"picture","label":"Render scale (title's)","desc":"The title's own render size as a part of the output size; while DLSS or FSR upscales its size is used instead.","values":["default","1/1","1/2","2/3","3/4","4/5","5/6","7/8","9/10","11/12","14/15","29/30"],"effect":"at once: the title makes its renderer's resources again","env":null,"cat":"Upscaling & frame generation"},{"key":"taa","section":"picture","label":"Temporal anti-aliasing","desc":"The title's temporal anti-aliasing: 0 turns it off, above 0 on (1 is the title's default).","values":["default","0","1","2"],"effect":"at once: the title makes its renderer's resources again","env":null,"cat":"Upscaling & frame generation"},{"key":"motion_blur","section":"picture","label":"Motion blur","desc":"The title's motion blur.","values":["default","off","on"],"effect":"at once: the title makes its renderer's resources again","env":null,"cat":"Screen effects"},{"key":"motion_blur_limit","section":"picture","label":"Motion blur limit","desc":"Longest blur, the limit of the motion blur's length (the title's default is 16).","values":["default","4","8","12","16","24","32"],"effect":"at once","env":null,"cat":"Screen effects"},{"key":"motion_blur_scale","section":"picture","label":"Motion blur scale","desc":"Strength of the motion blur, a factor on its length (the title's default is 1).","values":["default","0.25","0.5","0.75","1","1.5","2"],"effect":"at once","env":null,"cat":"Screen effects"},{"key":"gamma","section":"picture","label":"Gamma","desc":"The picture's gamma, 2.4 at the title's default of 15 (gamma x 0.0533 + 1.6).","values":["default","0","1","2","3","4","5","6","7","8","9","10","11","12","13","14","15","16","17","18","19","20","21","22","23","24","25","26","27","28","29","30"],"effect":"at once","env":null,"cat":"Display"},{"key":"sync_interval","section":"picture","label":"Sync interval","desc":"Display refreshes a frame; it sets the frame rate only while the frame-rate cap is 0.","values":["default","1","2","3","4"],"effect":"at once: the title makes its renderer's resources again","env":null,"cat":"Display"},{"key":"desired_fps","section":"untested","label":"Desired frame rate","desc":"A frame rate the title keeps beside the cap; no reader of it was found.","values":["default","30","40","60"],"effect":"at once","env":null,"cat":"World & CPU load"},{"key":"directional_shadow_quality","section":"untested","label":"Sun shadow quality","desc":"Quality of the sun's shadows.","values":["default","low","medium","high","ultra"],"effect":"at once: the title makes its renderer's resources again","env":null,"cat":"Lighting & shadows"},{"key":"global_illumination_quality","section":"untested","label":"Global illumination quality","desc":"Quality of the global illumination.","values":["default","low","medium","high","ultra"],"effect":"at once: the title makes its renderer's resources again","env":null,"cat":"Lighting & shadows"},{"key":"graphics_quality_preset","section":"untested","label":"Graphics quality preset","desc":"The title's graphics preset number; no reader of it was found.","values":["default","0","1","2","3"],"effect":"at once","env":null,"cat":"World & CPU load"},{"key":"lighting_quality","section":"untested","label":"Lighting quality","desc":"Quality of the lighting.","values":["default","low","medium","high","ultra"],"effect":"at once","env":null,"cat":"Lighting & shadows"},{"key":"local_shadow_quality","section":"untested","label":"Local shadow quality","desc":"Quality of the shadows of local lights.","values":["default","low","medium","high","ultra"],"effect":"at once: the title makes its renderer's resources again","env":null,"cat":"Lighting & shadows"},{"key":"mirror_quality","section":"untested","label":"Mirror quality","desc":"Quality of mirror reflections.","values":["default","low","medium","high","ultra"],"effect":"at once: the title makes its renderer's resources again","env":null,"cat":"Ray tracing & reflections"},{"key":"particle_quality","section":"untested","label":"Particle quality","desc":"Quality of particles.","values":["default","low","medium","high","ultra"],"effect":"at once","env":null,"cat":"Water, fog & particles"},{"key":"reflection_quality","section":"untested","label":"Reflection quality","desc":"Quality of reflections.","values":["default","low","medium","high","ultra"],"effect":"at once: the title makes its renderer's resources again","env":null,"cat":"Ray tracing & reflections"},{"key":"subsurface_scatter_quality","section":"untested","label":"Subsurface scattering","desc":"Quality of subsurface scattering (skin and the like).","values":["default","low","medium","high","ultra"],"effect":"at once: the title makes its renderer's resources again","env":null,"cat":"Lighting & shadows"},{"key":"tessellation","section":"untested","label":"Tessellation","desc":"Tessellation level.","values":["default","low","medium","high","ultra"],"effect":"at once","env":null,"cat":"Detail & distance"},{"key":"texture_quality","section":"untested","label":"Texture quality","desc":"Texture quality; no reader of it was found.","values":["default","low","medium","high","ultra"],"effect":"at once","env":null,"cat":"Textures & streaming"},{"key":"volumetrics_quality","section":"untested","label":"Volumetrics quality","desc":"Quality of volumetric effects (fog, light shafts).","values":["default","low","medium","high","ultra"],"effect":"at once","env":null,"cat":"Water, fog & particles"},{"key":"water_quality","section":"untested","label":"Water quality","desc":"Quality of water.","values":["default","low","medium","high","ultra"],"effect":"at once","env":null,"cat":"Water, fog & particles"},{"key":"async_compute_enabled","section":"untested","label":"Asynchronous compute","desc":"Lets the title run work on its asynchronous compute queue.","values":["default","off","on"],"effect":"at once","env":null,"cat":"Engine internals"},{"key":"alpha_transmission","section":"untested","label":"Light through thin surfaces","desc":"Quality of light through thin surfaces (leaves, cloth).","values":["default","low","medium","high","ultra"],"effect":"at once","env":null,"cat":"Lighting & shadows"},{"key":"bvh_quality","section":"untested","label":"Ray-tracing structure quality","desc":"Quality of the ray-tracing structures.","values":["default","low","medium","high","ultra"],"effect":"at once","env":null,"cat":"Ray tracing & reflections"},{"key":"damage_models_enabled","section":"untested","label":"Damage models","desc":"Damage models of vehicles and objects.","values":["default","off","on"],"effect":"at once","env":null,"cat":"World & CPU load"},{"key":"decal_quality","section":"untested","label":"Decal quality","desc":"Quality of decals.","values":["default","low","medium","high","ultra"],"effect":"at once","env":null,"cat":"Detail & distance"},{"key":"decoration_resolution_shift","section":"untested","label":"Decoration texture shift","desc":"Resolution of decoration textures, as a power-of-two shift down.","values":["default","0","1","2","3"],"effect":"at once: the title makes its renderer's resources again","env":null,"cat":"Textures & streaming"},{"key":"deepsurface_quality","section":"untested","label":"Deep surface quality","desc":"Quality of deep surfaces (snow, mud, sand that deforms).","values":["default","low","medium","high","ultra"],"effect":"at once: the title makes its renderer's resources again","env":null,"cat":"Detail & distance"},{"key":"directional_screen_space_shadow_quality","section":"untested","label":"Sun screen-space shadows","desc":"Quality of the sun's screen-space shadows.","values":["default","0","1","2","3"],"effect":"at once","env":null,"cat":"Lighting & shadows"},{"key":"fur_display_quality","section":"untested","label":"Fur display quality","desc":"Quality of fur.","values":["default","low","medium","high","ultra"],"effect":"at once","env":null,"cat":"Detail & distance"},{"key":"grass_lod","section":"untested","label":"Grass detail distance","desc":"Distance scale of grass detail.","values":["default","0.25","0.5","0.75","1","1.5","2","4"],"effect":"at once","env":null,"cat":"Detail & distance"},{"key":"hair_gpu_memory_budget","section":"untested","label":"Hair memory budget","desc":"Memory budget of hair on the card.","values":["default","low","medium","high","ultra"],"effect":"at once","env":null,"cat":"Detail & distance"},{"key":"hair_simulation_quality","section":"untested","label":"Hair simulation quality","desc":"Quality of the hair simulation.","values":["default","low","medium","high","ultra"],"effect":"at once","env":null,"cat":"Detail & distance"},{"key":"lod_scale","section":"untested","label":"Object detail distance","desc":"Distance scale of object detail.","values":["default","0.25","0.5","0.75","1","1.5","2","4"],"effect":"at once","env":null,"cat":"Detail & distance"},{"key":"tex_lod_scale_global","section":"untested","label":"Texture distance, all","desc":"Texture detail distance scale, all textures.","values":["default","0.25","0.5","0.75","1","1.5","2","4"],"effect":"at once","env":null,"cat":"Textures & streaming"},{"key":"tex_lod_scale_mat_high","section":"untested","label":"Texture distance, high mat","desc":"Texture detail distance scale, high-detail materials.","values":["default","0.0625","0.125","0.1875","0.25","0.375","0.5","1"],"effect":"at once","env":null,"cat":"Textures & streaming"},{"key":"tex_lod_scale_mat_med","section":"untested","label":"Texture distance, medium mat","desc":"Texture detail distance scale, medium-detail materials.","values":["default","0.125","0.25","0.375","0.5","0.75","1","2"],"effect":"at once","env":null,"cat":"Textures & streaming"},{"key":"tex_lod_scale_mat_low","section":"untested","label":"Texture distance, low mat","desc":"Texture detail distance scale, low-detail materials.","values":["default","0.25","0.5","0.75","1","1.5","2","4"],"effect":"at once","env":null,"cat":"Textures & streaming"},{"key":"tex_lod_scale_buildings","section":"untested","label":"Texture distance, buildings","desc":"Texture detail distance scale, buildings.","values":["default","0.25","0.5","0.75","1","1.5","2","4"],"effect":"at once","env":null,"cat":"Textures & streaming"},{"key":"tex_lod_scale_objects","section":"untested","label":"Texture distance, objects","desc":"Texture detail distance scale, objects.","values":["default","0.25","0.5","0.75","1","1.5","2","4"],"effect":"at once","env":null,"cat":"Textures & streaming"},{"key":"tex_lod_scale_hd","section":"untested","label":"Texture distance, HD models","desc":"Texture detail distance scale, high-detail models.","values":["default","0.25","0.5","0.75","1","1.5","2","4"],"effect":"at once","env":null,"cat":"Textures & streaming"},{"key":"tex_lod_scale_orphan_hd","section":"untested","label":"Texture distance, lone HD","desc":"Texture detail distance scale, high-detail models without a parent.","values":["default","0.25","0.5","0.75","1","1.5","2","4"],"effect":"at once","env":null,"cat":"Textures & streaming"},{"key":"tex_lod_scale_lod","section":"untested","label":"Texture distance, distant","desc":"Texture detail distance scale, distant models.","values":["default","0.5","1","1.5","2","3","4","8"],"effect":"at once","env":null,"cat":"Textures & streaming"},{"key":"tex_lod_scale_slod1","section":"untested","label":"Texture distance, far 1","desc":"Texture detail distance scale, far models, level 1.","values":["default","1","2","3","4","6","8","16"],"effect":"at once","env":null,"cat":"Textures & streaming"},{"key":"tex_lod_scale_slod2","section":"untested","label":"Texture distance, far 2","desc":"Texture detail distance scale, far models, level 2.","values":["default","2","4","6","8","12","16","32"],"effect":"at once","env":null,"cat":"Textures & streaming"},{"key":"tex_lod_scale_slod3","section":"untested","label":"Texture distance, far 3","desc":"Texture detail distance scale, far models, level 3.","values":["default","4","8","12","16","24","32","64"],"effect":"at once","env":null,"cat":"Textures & streaming"},{"key":"tex_lod_scale_slod4","section":"untested","label":"Texture distance, far 4","desc":"Texture detail distance scale, far models, level 4.","values":["default","8","16","24","32","48","64","128"],"effect":"at once","env":null,"cat":"Textures & streaming"},{"key":"small_cull_threshold","section":"untested","label":"Small object cull size","desc":"Size under which small objects are not drawn.","values":["default","0","0.5","1","2","4"],"effect":"at once","env":null,"cat":"Detail & distance"},{"key":"max_tex_upgrades_per_frame","section":"untested","label":"Texture upgrades a frame","desc":"Texture detail upgrades the streamer makes a frame at most.","values":["default","1","2","5","10","20","40"],"effect":"at once","env":null,"cat":"Textures & streaming"},{"key":"texture_streaming_quality","section":"untested","label":"Texture streaming quality","desc":"Quality of texture streaming.","values":["default","low","medium","high","ultra"],"effect":"at once","env":null,"cat":"Textures & streaming"},{"key":"lens_flares_screen_res_div_exponent","section":"untested","label":"Lens flare resolution shift","desc":"Resolution of lens flares, as a power-of-two division of the screen.","values":["default","0","1","2","3","4"],"effect":"at once","env":null,"cat":"Screen effects"},{"key":"ped_max_texture_quality","section":"untested","label":"People texture limit","desc":"Highest texture quality of people.","values":["default","low","medium","high","ultra"],"effect":"at once","env":null,"cat":"Textures & streaming"},{"key":"ped_prop_max_texture_quality","section":"untested","label":"People props texture limit","desc":"Highest texture quality of people's props.","values":["default","low","medium","high","ultra"],"effect":"at once","env":null,"cat":"Textures & streaming"},{"key":"pom_quality","section":"untested","label":"Parallax occlusion quality","desc":"Quality of parallax occlusion mapping.","values":["default","low","medium","high","ultra"],"effect":"at once","env":null,"cat":"Detail & distance"},{"key":"rt_directional_shadows","section":"untested","label":"Ray-traced sun shadows","desc":"Ray-traced shadows of the sun.","values":["default","low","medium","high","ultra"],"effect":"at once","env":null,"cat":"Ray tracing & reflections"},{"key":"rt_local_shadows","section":"untested","label":"Ray-traced local shadows","desc":"Ray-traced shadows of local lights.","values":["default","low","medium","high","ultra"],"effect":"at once","env":null,"cat":"Ray tracing & reflections"},{"key":"rt_lod_light_shadows","section":"untested","label":"Ray-traced distant lights","desc":"Ray-traced shadows of distant lights.","values":["default","off","on"],"effect":"at once","env":null,"cat":"Ray tracing & reflections"},{"key":"rt_dynamic_shadows","section":"untested","label":"Ray-traced moving shadows","desc":"Ray-traced shadows of moving objects.","values":["default","off","on"],"effect":"at once","env":null,"cat":"Ray tracing & reflections"},{"key":"shadow_alpha_shadow_quality","section":"untested","label":"See-through shadow quality","desc":"Quality of shadows of see-through surfaces.","values":["default","low","medium","high","ultra"],"effect":"at once","env":null,"cat":"Lighting & shadows"},{"key":"shadow_alpha_tinted_shadows","section":"untested","label":"Tinted see-through shadows","desc":"Tinted shadows of see-through surfaces.","values":["default","off","on"],"effect":"at once","env":null,"cat":"Lighting & shadows"},{"key":"shadow_grass_shadows","section":"untested","label":"Grass shadows","desc":"Quality of grass shadows.","values":["default","low","medium","high","ultra"],"effect":"at once","env":null,"cat":"Lighting & shadows"},{"key":"shadow_long_shadows","section":"untested","label":"Long shadows","desc":"Long shadows.","values":["default","off","on"],"effect":"at once","env":null,"cat":"Lighting & shadows"},{"key":"shadow_particle_shadows","section":"untested","label":"Particle shadows","desc":"Shadows of particles.","values":["default","off","on"],"effect":"at once","env":null,"cat":"Lighting & shadows"},{"key":"shadow_soft_shadows","section":"untested","label":"Soft shadows","desc":"Soft shadows.","values":["default","low","medium","high","ultra"],"effect":"at once: the title makes its renderer's resources again","env":null,"cat":"Lighting & shadows"},{"key":"sharpen_intensity","section":"untested","label":"Sharpening strength (adv.)","desc":"A second sharpening strength, of the advanced part; no reader of it was found.","values":["default","0","0.25","0.5","0.75","1","1.25","1.5","2"],"effect":"at once","env":null,"cat":"Screen effects"},{"key":"ssro_sample_count","section":"untested","label":"Screen-space samples","desc":"Samples of the screen-space reflection and occlusion.","values":["default","1","2","4","8"],"effect":"at once","env":null,"cat":"Lighting & shadows"},{"key":"transfer_queues_enabled","section":"untested","label":"Transfer queues","desc":"Lets the title use its transfer queues.","values":["default","off","on"],"effect":"at once","env":null,"cat":"Engine internals"},{"key":"tree_quality","section":"untested","label":"Tree quality","desc":"Quality of trees.","values":["default","low","medium","high","ultra"],"effect":"at once","env":null,"cat":"Detail & distance"},{"key":"tree_tessellation_enabled","section":"untested","label":"Tree tessellation","desc":"Tessellation of trees.","values":["default","off","on"],"effect":"at once","env":null,"cat":"Detail & distance"},{"key":"imposter_quality","section":"untested","label":"Imposter quality","desc":"Quality of imposters (flat stand-ins for distant objects).","values":["default","low","medium","high","ultra"],"effect":"at once","env":null,"cat":"Detail & distance"},{"key":"vehicle_lod_bias","section":"untested","label":"Vehicle detail bias","desc":"Detail bias of vehicles.","values":["default","-1","-0.5","0","0.5","1"],"effect":"at once","env":null,"cat":"Detail & distance"},{"key":"vehicle_max_texture_quality","section":"untested","label":"Vehicle texture limit","desc":"Highest texture quality of vehicles.","values":["default","low","medium","high","ultra"],"effect":"at once","env":null,"cat":"Textures & streaming"},{"key":"vehicle_hd_count","section":"untested","label":"High-detail vehicles","desc":"Vehicles in high detail at once.","values":["default","0","1","2","3","4","6","8"],"effect":"at once","env":null,"cat":"Detail & distance"},{"key":"volumetrics_lighting_quality","section":"untested","label":"Volumetric lighting quality","desc":"Quality of the lighting of volumetric effects.","values":["default","low","medium","high","ultra"],"effect":"at once: the title makes its renderer's resources again","env":null,"cat":"Water, fog & particles"},{"key":"volumetrics_raymarch_resolution_unclamped","section":"untested","label":"Volumetric full resolution","desc":"Ray marching of volumetric effects at an unclamped resolution.","values":["default","off","on"],"effect":"at once: the title makes its renderer's resources again","env":null,"cat":"Water, fog & particles"},{"key":"water_lighting_quality","section":"untested","label":"Water lighting quality","desc":"Quality of the lighting of water.","values":["default","low","medium","high","ultra"],"effect":"at once: the title makes its renderer's resources again","env":null,"cat":"Water, fog & particles"},{"key":"water_reflection_res_x","section":"untested","label":"Water reflection width","desc":"Width of the water reflection.","values":["default","256","512","1024","2048"],"effect":"at once","env":null,"cat":"Water, fog & particles"},{"key":"water_reflection_res_y","section":"untested","label":"Water reflection height","desc":"Height of the water reflection.","values":["default","128","256","512","1024"],"effect":"at once","env":null,"cat":"Water, fog & particles"},{"key":"water_reflection_ssr","section":"untested","label":"Water screen-space reflection","desc":"Screen-space reflections on water.","values":["default","off","on"],"effect":"at once","env":null,"cat":"Water, fog & particles"},{"key":"water_simulation_quality","section":"untested","label":"Water simulation quality","desc":"Quality of the water simulation.","values":["default","low","medium","high","ultra"],"effect":"at once: the title makes its renderer's resources again","env":null,"cat":"Water, fog & particles"},{"key":"water_surface_wave_sim_quality","section":"untested","label":"Water wave simulation","desc":"Quality of the water surface wave simulation.","values":["default","low","medium","high","ultra"],"effect":"at once","env":null,"cat":"Water, fog & particles"},{"key":"water_tessellation_quality","section":"untested","label":"Water tessellation","desc":"Tessellation of water.","values":["default","low","medium","high","ultra"],"effect":"at once","env":null,"cat":"Water, fog & particles"},{"key":"rain_fix","section":"picture","label":"Rain Fix","desc":"Opt-in fix that turns seasonal wet weather into proper falling rain and keeps rain matched to the weather. Default follows the launcher's toggle; On or Off overrides it at once. Missions and cutscenes keep their own weather.","values":["default","off","on"],"effect":"at once","env":null,"cat":"Water, fog & particles"},{"key":"weapon_max_texture_quality","section":"untested","label":"Weapon texture limit","desc":"Highest texture quality of weapons.","values":["default","low","medium","high","ultra"],"effect":"at once","env":null,"cat":"Textures & streaming"},{"key":"world_height_shadow_quality","section":"untested","label":"Height-map shadow quality","desc":"Quality of the world height-map shadows.","values":["default","0","1","2","3"],"effect":"at once","env":null,"cat":"Lighting & shadows"},{"key":"map_msaa","section":"untested","label":"Map multisampling","desc":"Multisampling of the map.","values":["default","off","on"],"effect":"at once","env":null,"cat":"Detail & distance"},{"key":"vrs_enabled","section":"untested","label":"Variable-rate shading","desc":"Variable-rate shading.","values":["default","off","on"],"effect":"at once","env":null,"cat":"Lighting & shadows"},{"key":"timecycle_quality","section":"untested","label":"Time-of-day quality","desc":"Quality of the time-of-day effects.","values":["default","low","medium","high","ultra"],"effect":"at once","env":null,"cat":"Lighting & shadows"},{"key":"manual_mip_bias","section":"untested","label":"Texture level bias","desc":"Texture level bias added by hand (below 0 sharper, above 0 blurrier).","values":["default","-2","-1","-0.5","0","0.5","1"],"effect":"at once","env":null,"cat":"Textures & streaming"},{"key":"left_stick_sensitivity","section":"picture","label":"Left stick sensitivity","desc":"Controller only. How far a full push of the left stick moves or steers. Below 100% you walk and steer less at full push; above 100% you reach full speed sooner. Game default is 100%. Menus always use the original stick response.","values":["default","25%","50%","60%","70%","80%","90%","100%","110%","120%","130%","140%","150%","175%","200%"],"effect":"at once","env":null,"cat":"Controller"},{"key":"left_stick_curve","section":"picture","label":"Left stick curve","desc":"Controller only. Quadratic makes small stick moves gentler (finer control) but a full push still does the full amount. Game default is linear. Menus always use the original stick response.","values":["default","linear","quadratic"],"effect":"at once","env":null,"cat":"Controller"},{"key":"right_stick_sensitivity","section":"picture","label":"Right stick sensitivity","desc":"Controller only. How fast a full push of the right stick turns the camera. Below 100% is slower, above is faster. Game default is 100%. Menus always use the original stick response.","values":["default","25%","50%","60%","70%","80%","90%","100%","110%","120%","130%","140%","150%","175%","200%"],"effect":"at once","env":null,"cat":"Controller"},{"key":"right_stick_curve","section":"picture","label":"Right stick curve","desc":"Controller only. Quadratic makes small camera moves gentler for finer aiming but keeps full-speed turning at full push. Game default is linear. Menus always use the original stick response.","values":["default","linear","quadratic"],"effect":"at once","env":null,"cat":"Controller"}],"categories":["Display","Controller","Upscaling & frame generation","Screen effects","World & CPU load","Textures & streaming","Detail & distance","Lighting & shadows","Ray tracing & reflections","Water, fog & particles","Engine internals"]}''')
 UI_HTML = r'''<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><title>Sammich Tuner</title>
 <link rel="icon" type="image/png" href="/icon.png"><link rel="shortcut icon" href="/favicon.ico"><link rel="manifest" href="/manifest.json"><meta name="theme-color" content="#0e1014">
@@ -91,6 +91,11 @@ details.more summary{cursor:pointer;color:var(--mute);font-size:12px;margin-top:
 .prev{font-size:12px;color:var(--mute);margin-top:3px}
 .secthead{display:flex;align-items:baseline;gap:10px;margin:4px 0 10px}.secthead h2{margin:0;font-size:16px}
 .calc{background:#12161d;border:1px solid var(--line);border-radius:8px;padding:8px 12px;margin-bottom:10px;font-size:13px}
+.fit .track{position:relative;height:8px;border-radius:4px;background:#232a35;margin:7px 0 5px;overflow:hidden}
+.fit .track i{position:absolute;top:0;bottom:0;left:0;border-radius:4px}
+.fit .track b{position:absolute;top:-2px;bottom:-2px;width:2px;background:#e8ecf2}
+.fit .parts{font-size:11.5px;color:var(--mute);line-height:1.5}
+.fit .parts span{display:flex;justify-content:space-between}
 .calc b{color:var(--acc)}
 table{width:100%;border-collapse:collapse;font-size:13px}
 th,td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--line);vertical-align:top}
@@ -274,6 +279,7 @@ const R={
  hdr:v=>[v==="on"&&I("info","Needs Windows HDR switched on for this display, otherwise it falls back to SDR. Applies at the next start.","DOC"),
          v==="on"&&!isDef(cur("gamma"))&&I("caution","You also changed Gamma. Gamma tuned for SDR usually looks wrong in HDR, so retune it after switching.","EXP")],
  frame_rate:v=>{const o=[];if(!isDef(v))o.push(I("info","This also sets the smallest step of the game clock, not only how often frames are drawn.","DOC"));
+   if(v==="120")o.push(I("caution","New in VODKA 0.8.0. Needs a high-refresh display and a lot of GPU and CPU headroom; the game clock also steps at 120. Auto stops at 60.","DOC"));
    if(v==="20")o.push(I("risk","20 fps base is choppy with high input lag. Frame generation from a base this low shows heavy artifacts.","EXP"));
    if(v==="40")o.push(I("caution","40 doesn't divide 60 Hz evenly, so it judders unless your display runs at 120 Hz or has G-Sync/VRR.","EXP"));
    if(FGON()&&UPS()&&!isDef(v)){const m=+cur("frame_generation")[0];o.push(I("info",`With ${cur("frame_generation")} frame generation you'll see up to ${v*m} fps presented (${v} real).`,"DOC"))}
@@ -309,7 +315,9 @@ const R={
    return o},
  upscaler_sharpening:v=>[!isDef(v)&&v!=="off"&&!UPS()&&I("none","Ignored: no sharpening runs with the title's own upscaler.","DOC"),
    !isDef(v)&&+v>=0.7&&I("caution","Strong sharpening shows halos and ringing around edges and makes frame-generation artifacts stand out.","EXP")],
- upscaler_sharpener:v=>[!isDef(v)&&cur("upscaler")!=="dlss"&&I("none","Ignored: this filter is only used with DLSS.","DOC"),
+ upscaler_sharpener:v=>[!isDef(v)&&!["dlss","fsr"].includes(cur("upscaler"))&&I("none","Ignored: these filters only run with DLSS or FSR.","DOC"),
+   v==="cas"&&cur("upscaler")==="fsr"&&I("bad","CAS only works with DLSS. With FSR, pick RCAS or NIS.","DOC"),
+   v==="nis"&&I("info","NIS is NVIDIA's sharpener (VODKA 0.8.0+). It works on any card, with DLSS or FSR. Older VODKA versions ignore it.","DOC"),
    v==="cas"&&I("info","CAS adds micro-contrast only. RCAS (default) also does anti-ringing and denoising, so CAS can look grainier, especially with Ray Reconstruction.","DOC"),
    !isDef(v)&&isDef(cur("upscaler_sharpening"))&&I("info","Sharpening strength is at default, so the filter you picked only works at the default strength.","DOC")],
  ray_reconstruction:v=>{const o=[];if(v!=="on")return o;
@@ -553,6 +561,42 @@ function card(x){
      ${(S.notes[x.key]||[]).length?`<div class="prev">${(S.notes[x.key]).map((n,i)=>`${esc(n.value)}: ${esc(n.text)} <a href="#" onclick="delNote('${x.key}',${i});return false" style="color:var(--mute)">✕</a>`).join("<br>")}</div>`:""}
    </details></div>`;
 }
+
+// ------------------------------------------------------------------ VODKA's video memory estimate (0.8.0+)
+let FIT=null,fitKey="{}",fitT=null;
+function fitRefresh(){const k=JSON.stringify(pending);if(k===fitKey)return;fitKey=k;clearTimeout(fitT);
+  if(!Object.keys(pending).length){FIT=null;return}
+  fitT=setTimeout(async()=>{const r=await api("/api/fit",{values:pending});if(JSON.stringify(pending)===k){FIT=r&&r.verdict?r:null;render()}},250)}
+function fitCard(){
+  fitRefresh();
+  const f=(Object.keys(pending).length&&FIT)||S.vram_fit;
+  if(!f||!f.budget_mb)return"";
+  const gb=mb=>(mb/1024).toFixed(1),u=f.uncertainty_mb||300;
+  const col={fits:"var(--ok,#3fb950)",tight:"var(--caution,#d29922)",over:"var(--bad,#f85149)"}[f.verdict];
+  let word={fits:"Fits",tight:"Tight",over:"Too much"}[f.verdict];
+  const M=f.measured,mpct=M&&M.budget_mb?M.peak_mb/M.budget_mb:0;
+  const realHigh=M&&M.same&&(mpct>=0.9||M.pressure)&&f.verdict==="fits";
+  const scale=Math.max(f.estimated_mb+u,f.total_mb,f.budget_mb,(f.measured&&f.measured.same?f.measured.peak_mb:0));
+  const o=f.observed;
+  const parts=[...f.segments].sort((a,b)=>b.mb-a.mb).map(s=>`<span><span>${esc(s.name)}</span><span>${gb(s.mb)} GB</span></span>`).join("");
+  const LBL={console:"Console quality → Series S (launcher)",dlssPreset:"DLSS preset → default (launcher)",dlssInt8:"DLSS INT8 → off (launcher)"};
+  const trims=(f.trims||[]).map(t=>{const x=S.schema.find(s=>s.key===t.key);
+    return t.launcher?`<li>${esc(LBL[t.key]||t.key)}</li>`:`<li><a href="#" onclick="setv('${t.key}','${esc(t.value)}');return false" style="color:var(--acc)">${esc(x?x.label:t.key)} → ${esc(t.value)}</a> <span class="muted">−${gb(t.saves_mb)} GB</span></li>`}).join("");
+  const tip0={fits:"Fits with room to spare.",tight:f.preset_advice?`DLSS preset ${esc(f.preset_advice)} is heavy on this card's tensor cores; VODKA suggests preset K.`:"Fits, but busy areas may soften distant textures.",over:"Likely more than your card can hold. Expect stutter or blurry textures."}[f.verdict];
+  const tip=realHigh?`Measured, your last session with these settings used <b>${gb(M.peak_mb)} of ${gb(M.budget_mb)} GB</b>${M.pressure?" and hit VODKA's memory limits":""}. The estimate skips shadows, reflections and streaming, so trust the measurement.`:tip0;
+  const barMb=M&&M.same?M.peak_mb:f.estimated_mb;
+  const colr=realHigh?"var(--caution)":col;if(realHigh)word="Tight";
+  return`<div class="card fit" style="margin-top:12px;padding:10px" title="VODKA's own estimate (vram-model.json from VODKA ${esc(S.vram_model_version||"")}), the same one its launcher shows">
+   <div class="title" style="font-size:13px;display:flex;justify-content:space-between"><span>🧮 Video memory</span><span style="color:${colr}">${word}</span></div>
+   <div style="font-size:12.5px;margin-top:3px">About <b>${gb(Math.max(0,f.estimated_mb-u))}–${gb(f.estimated_mb+u)} GB</b> of ~${gb(f.budget_mb)} GB${Object.keys(pending).length?' <span class="muted">(with unsaved edits)</span>':""}</div>
+   <div class="track" title="${M&&M.same?"Bar: your last session's measured peak":"Bar: VODKA's estimate"}"><i style="width:${Math.min(100,100*barMb/scale)}%;background:${colr}"></i><b style="left:${100*f.budget_mb/scale}%"></b></div>
+   <div class="desc" style="font-size:12px;margin:0 0 4px">${tip}</div>
+   ${M&&!realHigh?`<div style="font-size:12px;margin-bottom:4px">${M.same?"Your last session (these settings)":'<span class="muted">Last session (other settings)</span>'}: <b>${gb(M.peak_mb)} GB</b> peak of ${gb(M.budget_mb)} GB${M.pressure?' <span style="color:var(--caution)">(hit memory limits)</span>':""}</div>`:""}
+   ${o&&!(M&&M.same)?`<div style="font-size:12px;margin-bottom:4px">Last run with these settings: <b>${gb(o.peak_mb)} GB</b> peak${o.pressure_seen?' <span style="color:var(--caution,#d29922)">(memory pressure seen)</span>':" (no memory slowdowns)"}</div>`:""}
+   ${trims?`<div style="font-size:12px;margin-bottom:4px">To make it fit, VODKA would trim:<ul style="margin:2px 0 0;padding-left:16px">${trims}</ul></div>`:""}
+   <details><summary class="muted" style="font-size:12px;cursor:pointer">What uses it</summary><div class="parts" style="margin-top:4px">${parts}</div></details>
+   <div class="muted" style="font-size:11px;margin-top:4px">Estimate: VODKA's own model, same as its launcher. It counts only the big features, so a real session's peak beats it.</div></div>`;
+}
 function tune(){
   const cats=S.categories.filter(c=>S.schema.some(x=>x.cat===c));
   if(!cats.includes(cat))cat=null;
@@ -568,6 +612,7 @@ function tune(){
     const fr=cur("frame_rate"),fg=cur("frame_generation");
     calc=`<div class="calc">${rr&&rr.w?`Render <b>${rr.w}×${rr.h}</b> → output <b>${rr.o[0]}×${rr.o[1]}</b> (${esc(rr.txt)}) · `:""}Frame cap <b>${esc(fr)}</b>${FGON()&&UPS()?` · frame generation <b>${fg}</b>${isDef(fr)?"":` → up to <b>${fr*fg[0]}</b> fps shown`}`:""}${S.launcher.dlssPreset?` · DLSS preset <b>${esc(S.launcher.dlssPreset)}</b> (launcher)`:""}</div>`}
   return banners()+`<div class="layout"><aside><div class="tools"><input type="search" placeholder="Search all ${S.schema.length} settings" value="${esc(q)}" oninput="q=this.value;autoJust=null;render();this.focus();this.setSelectionRange(this.value.length,this.value.length)" id="srch"></div>${side}
+${IS_VODKA()?fitCard():""}
    <div class="card" style="margin-top:12px;padding:10px"><div class="title" style="font-size:13px">📋 Settings codes</div><div class="desc" style="font-size:12px;margin:2px 0 8px">Share your setup as a short code, or load a friend's.</div>
     <div style="display:flex;flex-direction:column;gap:6px"><button class="btn small" onclick="presetCopy()">Copy my settings code</button><button class="btn small" onclick="presetPaste()">Paste a code…</button></div></div>
    <div class="legend" style="margin-top:14px;flex-direction:column;gap:3px"><span><span class="sev bad">bad</span>won't work / overridden</span><span><span class="sev risk">risk</span>known crash or breakage path</span><span><span class="sev caution">caution</span>likely visual or perf cost</span><span><span class="sev none">no effect</span>ignored with your other settings</span><span><span class="sev yours">yours</span>from your logs and notes</span></div></aside>
@@ -1205,6 +1250,8 @@ const FEATURES=[
  {v:"2.10.0",sel:"#launchBtn",t:"Open and close VODKA",p:"Opens the VODKA launcher so you can press Play, or closes it while you tune so it can't save over your settings. After a save the tuner asks if you'd like to launch VODKA, and before a save it offers to close the launcher if it's open."},
  {v:"2.9.0",sel:"#tabHelp",t:"Tutorials for every tab",p:"The first time you open a tab, a short tour explains what you're looking at. Click <b>?</b> any time to see it again."},
  {v:"2.25.0",sel:"#tab_tune",t:"Controller settings",p:"VODKA 0.7.7 added stick sensitivity and response curves. They're in the new <b>Controller</b> group on Tune. Quadratic makes small moves gentler for finer aiming; a full push still does the full amount. Auto never changes these."},
+ {v:"2.26.0",sel:"#tab_tune",t:"VODKA 0.8 settings",p:"New in Display: where the F9 overlay sits, how big the F10 menu is and how see-through both are. The frame cap now goes to 120, and there's a new NIS sharpening filter that works with DLSS or FSR. Auto leaves all of these alone."},
+ {v:"2.27.0",sel:"#srch",t:"Video memory estimate",p:"Under the categories, a card shows how much video memory your settings need, using VODKA's own estimate, so the tuner and VODKA's launcher agree. It updates as you change settings, shows your last measured peak, and lists what VODKA would trim if it doesn't fit (click one to apply it). Needs VODKA 0.8.0 or newer."},
 ];
 const TAB_TOURS={
  tune:[
@@ -1381,6 +1428,12 @@ const CHANGES=[
  {v:"2.17.0",k:"Added",t:"Radeon tips in the Troubleshooter for car windows (RX 6000) and crashes"},
  {v:"2.17.0",k:"Changed",t:"The NVIDIA tab only shows on NVIDIA cards"},
  {v:"2.17.0",k:"Changed",t:"Ready for VODKA 0.7.3"},
+ {v:"2.27.0",k:"Added",t:"Video memory card on the Tune tab using VODKA's own estimate (the same one its launcher shows), updated live as you change settings, with your last measured peak and one-click trims"},
+ {v:"2.27.0",k:"Changed",t:"Auto preset checks its first picks against VODKA's video memory estimate and trims in VODKA's order if they wouldn't fit"},
+ {v:"2.26.0",k:"Added",t:"Ready for VODKA 0.8.0/0.8.1: F9 overlay position, F10 menu size and overlay opacity on the Tune tab, the 120 fps cap, and the NIS sharpening filter (now with DLSS or FSR)"},
+ {v:"2.26.0",k:"Fixed",t:"Graphics card detection from VODKA's log works again (VODKA 0.7.7 changed the line's format)"},
+ {v:"2.26.0",k:"Fixed",t:"Session history keeps older sessions when VODKA moves a big launcher.log to launcher.log.1"},
+ {v:"2.26.0",k:"Changed",t:"VODKA update check also reads the new overlay settings file"},
  {v:"2.25.0",k:"Added",t:"Ready for VODKA 0.7.7: new Controller group on the Tune tab with left and right stick sensitivity and response curve (Auto never touches them)"},
  {v:"2.25.0",k:"Changed",t:"Works with VODKA 0.7.7 launcher profiles: the tuner edits whichever profile is active"},
  {v:"2.24.0",k:"Added",t:"Troubleshooter fixes have a dropdown: go one or two steps lower instead of straight back to default (the suggestion stays preselected)"},
@@ -1860,6 +1913,17 @@ def read_text(path, limit=None):
     except OSError:
         return None
 
+def read_log_tail(path, max_bytes=4_000_000):
+    """launcher.log plus, when it's short, the end of launcher.log.1: VODKA 0.8.0+ moves a log over 5 MB to
+    launcher.log.1 when the launcher starts, which would otherwise make older sessions vanish."""
+    cur = read_tail(path, max_bytes)
+    room = max_bytes - len((cur or "").encode("utf-8", "replace"))
+    if room > 100_000:
+        old = read_tail(path + ".1", room)
+        if old:
+            cur = old.rstrip("\r\n") + "\n" + (cur or "")
+    return cur
+
 def read_tail(path, max_bytes=4_000_000):
     try:
         size = os.path.getsize(path)
@@ -1872,7 +1936,7 @@ def read_tail(path, max_bytes=4_000_000):
 
 def load_json(path, default):
     try:
-        with open(path, encoding="utf-8") as f:
+        with open(path, encoding="utf-8-sig") as f:   # also reads files saved with a byte order mark (Notepad)
             return json.load(f)
     except (OSError, ValueError):
         return default
@@ -2126,20 +2190,31 @@ def gpu_info(vdir, hint=""):
     return info
 
 def vodka_adapter():
-    """The card VODKA picked, from its newest 'selected hardware adapter' log line."""
-    log = os.path.join(launcher_dir(), "logs", "launcher.log")
-    try:
-        with open(log, "rb") as f:
-            f.seek(0, 2)
-            f.seek(max(0, f.tell() - 16_000_000))
-            tail = f.read().decode("utf-8", errors="replace")
-    except OSError:
-        return None
-    hits = re.findall(r'selected hardware adapter name="([^"]+)" vendor=(0x[0-9a-fA-F]+) device=(0x[0-9a-fA-F]+) vram_mib=(\d+)', tail)
-    if not hits:
-        return None
-    n, v, d, mb = hits[-1]
-    return dict(name=n, vendor_id=v, device_id=d, vram_mb=int(mb), source="VODKA log")
+    """The card VODKA picked, from its newest 'selected hardware adapter' log line (launcher.log, then launcher.log.1).
+    Before 0.7.7: name="X" vendor=.. device=.. vram_mib=..; 0.7.7+: name=X luid=.. usage=.. driver_umd=.. nvidia=".." vendor=.."""
+    base = os.path.join(launcher_dir(), "logs", "launcher.log")
+    for log in (base, base + ".1"):
+        try:
+            with open(log, "rb") as f:
+                f.seek(0, 2)
+                f.seek(max(0, f.tell() - 16_000_000))
+                tail = f.read().decode("utf-8", errors="replace")
+        except OSError:
+            continue
+        lines = [ln for ln in tail.splitlines() if "selected hardware adapter" in ln]
+        for ln in reversed(lines):
+            rest = ln.split("selected hardware adapter", 1)[1]
+            nm = re.search(r'\bname=(?:"([^"]+)"|(.+?))(?= [a-z_]+=)', rest)
+            v, d, mb = (re.search(r"\b%s=(\S+)" % k, rest) for k in ("vendor", "device", "vram_mib"))
+            if not (nm and v and d and mb and mb.group(1).isdigit()):
+                continue
+            out = dict(name=(nm.group(1) or nm.group(2)).strip(), vendor_id=v.group(1), device_id=d.group(1),
+                       vram_mb=int(mb.group(1)), source="VODKA log")
+            nv = re.search(r'\bnvidia="?([\d.]+)', rest)
+            if nv:
+                out["driver"] = nv.group(1)
+            return out
+    return None
 
 def registry_gpu():
     """Windows' display driver list: the card with the most video memory (skips basic/virtual adapters)."""
@@ -2750,7 +2825,7 @@ class Tuner:
             env = larp_env()
             vdir = vodka_dir(cfg)
             version = vodka_version(vdir)
-            log_text = read_tail(os.path.join(launcher_dir(), "logs", "launcher.log"))
+            log_text = read_log_tail(os.path.join(launcher_dir(), "logs", "launcher.log"))
             runs = parse_launcher_log(log_text) if log_text else []
             crash_files = [os.path.join(os.path.dirname(c["path"]), "crashes.log") for c in cands]
             hint = ""
@@ -2804,7 +2879,22 @@ class Tuner:
                     compat = load_json(rfile(COMPAT_FILE), {})
                 except Exception:
                     pass
-        return dict(compat=compat,
+        vfit, vmodel_ver = None, None
+        if kind == "vodka":
+            try:
+                hardware_scan(vdir)                     # fills in the screen size when the cache is cold
+                g_ = gpu_info(vdir, hint)
+                model = vram_model(version)
+                vmodel_ver = load_json(rfile(VRAM_MODEL_FILE), {}).get("version") if model else None
+                self._fit_inputs = (model, g_, dict(launcher or {}), dict(values), _DISPLAY.get("size"),
+                                    vram_observed(path))
+                vfit = vram_fit(*self._fit_inputs)
+                self._fit_measured = measured_vram(runs, {x["key"] for x in schema})
+                if vfit and self._fit_measured:
+                    vfit["measured"] = dict(self._fit_measured, same=same_settings(self._fit_measured, values))
+            except Exception:
+                vfit = None
+        return dict(compat=compat, vram_fit=vfit, vram_model_version=vmodel_ver,
             app=APP, app_version=APP_VERSION,
             runner=r, runners=DISCOVERED.get("list") or [], runner_kind=kind,
             settings_path=path, settings_exists=bool(text is not None),
@@ -2939,6 +3029,8 @@ def _win_ram_gb():
         pass
     return None
 
+_DISPLAY = {}
+
 def _win_refresh_hz():
     """Refresh rate of the displays on the real graphics card (skips virtual adapters)."""
     try:
@@ -2972,10 +3064,13 @@ def _win_refresh_hz():
             dm.dmSize = ctypes.sizeof(DM)
             if u.EnumDisplaySettingsW(dd.DeviceName, -1, ctypes.byref(dm)):  # ENUM_CURRENT_SETTINGS
                 real = any(b in dd.DeviceString.upper() for b in ("NVIDIA", "AMD", "RADEON", "INTEL"))
-                found.append((real, bool(dd.StateFlags & 4), int(dm.dmDisplayFrequency)))
+                found.append((real, bool(dd.StateFlags & 4), int(dm.dmDisplayFrequency),
+                              int(dm.dmPelsWidth), int(dm.dmPelsHeight)))
         real = [f for f in found if f[0]] or found
         prim = [f for f in real if f[1]]
         hz = (prim or real)[0][2] if real else None
+        if real and (prim or real)[0][3] > 0:
+            _DISPLAY["size"] = (prim or real)[0][3:5]   # VODKA's Auto resolution starts from the main screen
         return hz if hz and hz > 1 else None
     except Exception:
         return None
@@ -3064,7 +3159,9 @@ AUTO_EXCLUDE = {
     "neural_rendering", "neural_rendering_scale", "frame_warp", "frame_warp_reach", "first_person_fov", "panel_scale",
     "rain_fix", "hdr_peak_brightness", "hdr_black_level", "hdr_brightness", "hdr_paper_white", "perf_alerts",
     # VODKA 0.7.7+: controller feel is personal taste, never Auto's call
-    "left_stick_sensitivity", "left_stick_curve", "right_stick_sensitivity", "right_stick_curve"}
+    "left_stick_sensitivity", "left_stick_curve", "right_stick_sensitivity", "right_stick_curve",
+    # VODKA 0.8.0+: overlay look
+    "panel_position", "menu_scale", "overlay_opacity"}
 # "Extra graphics": more detail than the safe picks, with a higher chance of stutter, streaming hitches or glitches
 EXTRA_KEYS = {"map_msaa", "max_tex_upgrades_per_frame", "texture_upgrades_a_frame"}
 # bigger number = lower quality for these
@@ -3741,6 +3838,48 @@ class Auto:
                 changes["upscaler"] = dict(frm=up_now, to=want, kind="initial",
                                            why="frame generation is on but no DLSS/FSR upscaler is, so it was doing "
                                                "nothing; turning the upscaler on")
+        # VODKA 0.8.0+: check a fresh hardware preset against VODKA's own video memory estimate before it's written.
+        # Later steps go by what your sessions actually measured, which beats any estimate.
+        if not mem["steps"] or (maxmode and remax):
+            try:
+                model = vram_model(st.get("vodka_version"), fetch=False)
+                proj = dict(cur)
+                proj.update({k: c["to"] for k, c in changes.items()})
+                fit = vram_fit(model, st.get("gpu") or {}, st.get("launcher") or {}, proj, _DISPLAY.get("size"),
+                               vram_observed(st.get("settings_path")),
+                               locked=set(locked) | {"neural_rendering", "frame_warp"})
+                if fit and fit["verdict"] != "fits":
+                    gb = lambda mb: f"{mb / 1024:.1f}"
+                    kind_ = "max" if maxmode else "initial"
+                    done = []
+                    for tr in fit["trims"]:
+                        if tr["launcher"] or tr["key"] not in schema:
+                            continue
+                        before = dict(changes)
+                        set_change(tr["key"], tr["value"], f"VODKA's video memory estimate: saves about "
+                                   f"{gb(tr['saves_mb'])} GB so the picks fit your card", kind_)
+                        name = schema[tr["key"]].get("label") or tr["key"]
+                        if changes != before and name not in done:
+                            done.append(name)
+                    lt = [tr for tr in fit["trims"] if tr["launcher"]]
+                    msg = (f"VODKA's own estimate put these picks at about {gb(fit['estimated_mb'])} GB of the "
+                           f"{gb(fit['budget_mb'])} GB it can use")
+                    if done:
+                        proj.update({k: c["to"] for k, c in changes.items()})
+                        after = vram_fit(model, st.get("gpu") or {}, st.get("launcher") or {}, proj, _DISPLAY.get("size"))
+                        notes.append(msg + f", so Auto also lowered {', '.join(done)}"
+                                     + (f" (now about {gb(after['estimated_mb'])} GB)." if after else "."))
+                    elif fit["verdict"] == "over":
+                        notes.append(msg + ". Watch the first session for texture pop-in or stutter.")
+                    else:
+                        notes.append(msg + ": it fits, but busy areas may soften distant textures.")
+                    if lt:
+                        names = {"console": "Console quality → Series S", "dlssPreset": "DLSS preset → default",
+                                 "dlssInt8": "DLSS INT8 → off"}
+                        notes.append("VODKA would also suggest, in its launcher: " +
+                                     ", ".join(names.get(x["key"], x["key"]) for x in lt) + ".")
+            except Exception:
+                pass
         notes[:0] = learned_updates.get("_notes", [])
         if okd and verdict == "good":
             notes.insert(0, "OK'd: these ran well and are now marked safe: " + ", ".join(okd))
@@ -4471,8 +4610,10 @@ def parse_vodka_settings(src):
         txt = txt.strip().rstrip(",").strip()
         if txt.startswith("degrees![") or txt.startswith("numbers!["):
             return re.findall(r"-?\d+(?:\.\d+)?", txt)
+        if txt.startswith("percentages!("):        # VODKA 0.8.0+ overlay settings: percentages!(75, 80, ...)
+            return [n + "%" for n in re.findall(r"\d+", txt)]
         if txt.startswith("&["):
-            v = re.findall(r'c\("([^"]+)"', txt)
+            v = re.findall(r'c\("([^"]+)"', txt) or re.findall(r'text: "([^"]+)"', txt)
             return v or None
         return consts.get(txt)
     for name, body in re.findall(r"const ([A-Z_0-9]+): &\[Choice\] = (&\[.*?\]|numbers!\[.*?\]|degrees!\[.*?\]);", src, re.S):
@@ -4482,7 +4623,7 @@ def parse_vodka_settings(src):
     for b in re.findall(r"\n\s*Setting \{(.*?)\n\s*\},", src, re.S):
         g = lambda n: (lambda m: s(m.group(1)) if m else None)(re.search(r'\b%s: "((?:[^"\\]|\\.)*)"' % n, b))
         k = g("key")
-        ch = re.search(r"choices: (degrees!\[.*?\]|numbers!\[.*?\]|&\[.*?\]|[A-Z_0-9]+),\s*\n", b, re.S)
+        ch = re.search(r"choices: (degrees!\[.*?\]|numbers!\[.*?\]|percentages!\(.*?\)|&\[.*?\]|[A-Z_0-9]+),\s*\n", b, re.S)
         pg = re.search(r"page: Page::(\w+)", b)
         wh = re.search(r"when: When::(\w+)", b)
         env = re.search(r'env: Some\("([^"]+)"\)', b)
@@ -4495,6 +4636,276 @@ def parse_vodka_settings(src):
         out[m.group(1)] = dict(label=s(m.group(2)), about=s(m.group(3)), values=choices(m.group(4)), section="untested",
                                when=m.group(5), env=None)
     return out
+
+# ---------------------------------------------------------------- VODKA's own video memory estimate (0.8.0+)
+# A port of VODKA's launcher/src/budget.ts (measure + evaluateConfigFit). The numbers are not copied into the tuner:
+# vram-model.json is downloaded for the VODKA version you have, so the tuner and the launcher always agree.
+VRAM_MODEL_FILE = "vram_model.json"
+_vram_model_busy = {}
+_RES_CHOICES = ["3840x2400", "3840x2160", "3440x1440", "2560x1600", "2560x1440", "1920x1200",
+                "1920x1080", "1680x1050", "1664x936", "1280x800", "1280x720"]
+_SERIES_S_NATIVE = {"1280x720", "1280x800", "1664x936", "1680x1050", "1920x1080", "1920x1200", "2560x1440"}
+VRAM_TRIMS = [("neural_rendering", "off"), ("ray_reconstruction", "off"), ("frame_warp", "off"),
+              ("dlssInt8", "off"), ("dlssPreset", "default"), ("texture_detail", "1 level down"),
+              ("texture_detail", "2 levels down"), ("frame_generation", "off"), ("upscaler_mode", "performance"),
+              ("console", "series-s")]
+VRAM_LAUNCH_KEYS = {"console", "dlssPreset", "dlssInt8"}
+VRAM_PART_NAMES = {"console": "Base game", "proDetail": "PS5 Pro detail", "resolution": "Resolution",
+                   "upscaler_mode": "Upscaler mode", "ray_reconstruction": "Ray Reconstruction",
+                   "neural_rendering": "Neural Rendering", "frame_generation": "Frame generation",
+                   "frame_warp": "Frame Warp"}
+
+def _vnum(v):
+    return tuple(int(x) for x in re.findall(r"\d+", str(v or ""))[:3]) or (0,)
+
+def vram_model(version, fetch=True):
+    """VODKA's calibrated video memory model for <version>, cached. None before 0.8.0 or if never downloaded."""
+    if not version or _vnum(version) < (0, 8, 0):
+        return None
+    c = load_json(rfile(VRAM_MODEL_FILE), {})
+    if c.get("version") == version and isinstance(c.get("model"), dict):
+        return c["model"]
+    if fetch and not _vram_model_busy.get(version):
+        def get(v=version):
+            try:
+                tag = v if v.startswith("v") else "v" + v
+                raw = _gh_get(f"https://raw.githubusercontent.com/skuza-oss/vodka/{tag}/launcher/src/vram-model.json",
+                              binary=True, limit=200_000)
+                m = json.loads(raw.decode("utf-8-sig"))
+                if isinstance(m, dict) and "series_s" in m and "fg" in m:
+                    save_json(rfile(VRAM_MODEL_FILE), dict(version=v, model=m, time=time.time()))
+            except Exception:
+                pass
+            _vram_model_busy.pop(v, None)
+        _vram_model_busy[version] = True
+        threading.Thread(target=get, daemon=True).start()
+    return c.get("model") if isinstance(c.get("model"), dict) else None   # an older version's model beats none
+
+def vram_observed(settings_path):
+    """VODKA 0.8.0+'s record of the last session's measured video memory (written next to settings.ini)."""
+    if not settings_path:
+        return None
+    f = os.path.join(os.path.dirname(settings_path), "vram-observed.json")
+    try:
+        if os.path.getsize(f) > 64 * 1024:
+            return None
+    except OSError:
+        return None
+    o = load_json(f, None)
+    if not isinstance(o, dict) or o.get("schema") != 1 or (o.get("windows") or 0) < 3 or not o.get("gpu"):
+        return None
+    return o
+
+def _jround(x):
+    return int(math.copysign(math.floor(abs(x) + 0.5), x))     # Rust f64::round, like the launcher
+
+def _output_size(console, resolution, display, ultrawide):
+    if resolution and resolution != "default":
+        return resolution
+    x = console == "series-x"
+    if not display:
+        return "3840x2160" if x else "1920x1080"
+    w, h = display
+    if ultrawide and 640 <= w <= 7680 and 360 <= h <= 4320:
+        return f"{w}x{h}"
+    cap, largest = (3840 * 2400 if x else 2560 * 1440), None
+    for size in _RES_CHOICES:
+        sw, sh = map(int, size.split("x"))
+        if sw > w or sh > h or sw * sh > cap:
+            continue
+        if sw * h == sh * w:
+            return size
+        largest = largest or size
+    return largest or "1280x720"
+
+def _gpu_arch(gpu):
+    v, s = gpu.get("vendor"), gpu.get("rtx_series")
+    if v == "nvidia" and s:
+        return {20: "turing", 30: "ampere", 40: "ada", 50: "blackwell"}.get(s, "unknown")
+    if v == "amd" and gpu.get("rdna"):
+        return f"rdna{gpu['rdna']}"
+    return "unknown"
+
+def _fit_signature(launch, values, display, linux_pins=None):
+    v = dict(values or {})
+    g = lambda k: v.get(k) or "default"
+    console = launch.get("console") or "series-s"
+    return dict(console=console, resolution=_output_size(console, launch.get("resolution") or "default", display,
+                                                         bool(launch.get("ultrawide"))),
+                dlssPreset=launch.get("dlssPreset") or "default", dlssInt8=launch.get("dlssInt8") or "off",
+                streamBudget=launch.get("streamBudget") or 0, cardBudget=launch.get("cardBudget") or 0,
+                keptMipsMb=launch.get("keptMipsMb") or 0, upscaler=g("upscaler"), upscalerMode=g("upscaler_mode"),
+                scalingMode=g("scaling_mode"), rayReconstruction=g("ray_reconstruction"),
+                frameGeneration=g("frame_generation"), frameGenerator=g("frame_generator"),
+                textureDetail=g("texture_detail"), frameWarp=g("frame_warp"), neuralRendering=g("neural_rendering"),
+                neuralRenderingScale=g("neural_rendering_scale"), bvhQuality=g("bvh_quality"),
+                vehicleMaxTextureQuality=g("vehicle_max_texture_quality"),
+                proDetail=console == "series-x" and g("bvh_quality") == "ultra" and g("vehicle_max_texture_quality") == "ultra")
+
+def _fit_measure(m, gpu, launch, values, display, observed_budget):
+    clamp = lambda x, lo, hi: max(lo, min(x, hi))
+    arch = _gpu_arch(gpu)
+    total = round(gpu.get("vram_mb") or 0)
+    reserve = clamp(total * m["reserve_percent"] // 100, m["reserve_min"], m["reserve_max"])
+    budget = observed_budget if observed_budget > 0 else max(0, total - reserve)
+    if launch.get("cardBudget") and launch["cardBudget"] > 0:
+        budget = min(launch["cardBudget"], budget)
+    tier = 0 if budget < m["split"] else 1
+    s = _fit_signature(launch, values, display)
+    x = s["console"] == "series-x"
+    vid = str(gpu.get("vendor_id") or "").lower()
+    nvidia = gpu.get("vendor") == "nvidia" or vid == "0x10de" or arch in ("turing", "ampere", "ada", "blackwell")
+    amd = gpu.get("vendor") == "amd" or vid == "0x1002" or arch.startswith("rdna")
+    enabled = s["upscaler"] != "off"
+    dlss = nvidia and s["upscaler"] in ("dlss", "default")
+    rr = dlss and s["rayReconstruction"] == "on"
+    scales = m["scales"]
+    mode = s["upscalerMode"]
+    if mode == "native" and s["console"] == "series-s" and not (
+            nvidia and s["upscaler"] in ("dlss", "default") and s["resolution"] in _SERIES_S_NATIVE):
+        mode = "quality"
+    ratio = scales.get(mode) or []
+    if enabled:
+        a, b = (ratio + [0, 0])[:2] if ratio else (0, 0)
+    else:
+        parts = (s["scalingMode"].split("/") + ["x"])[:2]
+        a, b = (float(parts[0]), float(parts[1])) if all(re.fullmatch(r"\d+(\.\d+)?", q) for q in parts) else (0, 0)
+    da, db = scales["quality" if s["console"] == "series-s" else "performance"]
+    scale = a / b if a > 0 and b >= a else da / db
+    rm = re.fullmatch(r"(\d+)x(\d+)", s["resolution"])
+    w, h = (int(rm.group(1)), int(rm.group(2))) if rm else (0, 0)
+    pixels = w * h if 0 < w <= 65535 and 0 < h <= 65535 else m["output_pixels"]
+    out = pixels / 1e6
+    delta = out - m["output_pixels"] / 1e6
+    output = clamp(_jround(delta * m["output_rate"]), m["output_min"], m["output_max"])
+    internal = clamp(_jround((out * scale * scale - m["internal_pixels"] / 1e6) * m["internal_rate"]),
+                     m["internal_min"], m["internal_max"])
+    base = (m["series_x"] if x else m["series_s"])[tier] + min(output, 0) + min(internal, 0)
+    if amd:
+        base += m["amd"][tier]
+    if s["textureDetail"] == "1 level down":
+        base -= m["texture_one"][tier]
+    if s["textureDetail"] == "2 levels down":
+        base -= m["texture_two"][tier]
+    if s["streamBudget"] > 0:
+        physical = total or budget
+        avail = min(physical, budget)
+        auto = (m["stream_x"] if x else m["stream_s"]) if avail <= 0 or physical >= m["split"] else \
+            min(math.floor(avail * 16 / m["stream_divisor"]) / 16, m["stream_cap_mib"])
+        base += clamp(_jround((s["streamBudget"] - auto) * m["stream_percent"] / 100), m["stream_min"], m["stream_max"])
+    if s["keptMipsMb"] > 0:
+        auto = clamp(budget // m["kept_divisor"], m["kept_min"], m["kept_max"])
+        base += _jround((s["keptMipsMb"] - auto) * m["kept_percent"] / 100)
+    segs, est = [], 0
+    def add(id_, cost, kind):
+        nonlocal est
+        if cost <= 0:
+            return
+        est += cost
+        segs.append(dict(id=id_, name=VRAM_PART_NAMES.get(id_, id_), mb=cost, kind=kind))
+    add("console", base, "base")
+    if s["proDetail"]:
+        add("proDetail", m["pro"][tier], "base")
+    add("resolution", output, "base")
+    add("upscaler_mode", internal, "feature")
+    extra = max(0, _jround(delta * m["feature_rate"]))
+    if rr:
+        add("ray_reconstruction", m["rr"][tier] - (m["int8_discount"] if s["dlssInt8"] != "off" else 0) + extra,
+            "experimental")
+    if nvidia and enabled and s["neuralRendering"] == "on":
+        nr = int(s["neuralRenderingScale"][:-1]) / 100 if s["neuralRenderingScale"] in ("25%", "50%", "75%") else 1
+        add("neural_rendering", m["neural_base"] + _jround(m["neural_rate"] * (out / (m["output_pixels"] / 1e6)) * nr * nr),
+            "experimental")
+    fallback = not nvidia and s["frameGenerator"] == "dlss"
+    mult = "2x" if fallback and s["frameGeneration"] in ("3x", "4x") else s["frameGeneration"]
+    fg = m["fg"][["2x", "3x", "4x"].index(mult)] if enabled and mult in ("2x", "3x", "4x") else 0
+    alternate = fallback or s["frameGenerator"] in ("fsr", "xess")
+    if fg:
+        add("frame_generation", fg + (m["alternate_generator"] if alternate else 0) + extra, "feature")
+    if nvidia and enabled and s["frameWarp"] == "on" and (not fg or not alternate):
+        add("frame_warp", (m["warp_with_fg"] if fg else m["warp"]) + max(0, _jround(delta * m["warp_rate"])),
+            "experimental")
+    over = budget > 0 and est >= budget + m["over"]
+    tight = budget > 0 and est + max(budget // m["margin_divisor"], m["margin_min"]) >= budget
+    flagged = []
+    if tight:
+        flagged += [sg["id"] for sg in segs if sg["id"] != "console" or x]
+        if s["textureDetail"] != "2 levels down":
+            flagged.append("texture_detail")
+    int8p = "M" if s["dlssInt8"] in ("m-int8", "m-perf") else "L" if s["dlssInt8"] in ("l-int8", "l-perf") else None
+    preset = int8p or s["dlssPreset"]
+    compute = budget > 0 and dlss and not rr and arch in ("turing", "ampere") and preset in ("M", "L")
+    if compute:
+        flagged.append("dlssInt8" if int8p else "dlssPreset")
+    return dict(verdict="over" if over else "tight" if tight or compute else "fits", estimated_mb=est,
+                budget_mb=budget, total_mb=total, arch=arch, segments=segs, flagged=flagged,
+                preset_advice=preset if compute else None, signature=s)
+
+def measured_vram(runs, keys):
+    """The newest session with video memory readings in the tuner's own log analysis: what the card really used.
+    VODKA's estimate only counts the big features, so this is what to trust when the two disagree."""
+    for r in reversed(runs or []):
+        peak, bud = r.get("vram_peak_mb"), r.get("vram_budget_mb")
+        if peak and bud and peak >= 3500:      # like VODKA: early loading readings say nothing
+            rv = ((r.get("settings") or {}).get("values") or {})
+            return dict(peak_mb=peak, budget_mb=bud, when=r.get("start"),
+                        pressure=(r.get("mem_pressure") or 0) >= 3,
+                        values={k: str(v) for k, v in rv.items() if k in keys and k not in LAUNCHER_OWNED})
+    return None
+
+def same_settings(measured, values):
+    """Did that session run with these settings? (Only settings the tuner knows; missing = default.)"""
+    sv = measured.get("values") or {}
+    if not sv:
+        return False
+    keys = set(sv) | {k for k in (values or {}) if k not in LAUNCHER_OWNED}
+    return all(str(sv.get(k, "default")) == str((values or {}).get(k, "default")) for k in keys)
+
+def vram_fit(model, gpu, launch, values, display=None, observed=None, locked=()):
+    """VODKA's verdict for these settings: fits / tight / over, an estimate and, like the launcher's Trim to fit,
+    the cheapest changes that would make it fit (in VODKA's order). None without a model or a known card size."""
+    if not model or not (gpu or {}).get("vram_mb"):
+        return None
+    launch, values = dict(launch or {}), dict(values or {})
+    obs = observed if observed and gpu.get("name") and observed.get("gpu", "").strip().lower() == gpu["name"].strip().lower() \
+        and (not gpu.get("driver") or not observed.get("driverVersion") or observed["driverVersion"] == gpu["driver"]) else None
+    try:
+        meas = lambda: _fit_measure(model, gpu, launch, values, display, (obs or {}).get("medianBudgetMb") or 0)
+        fit = meas()
+        if obs and all(obs.get(k) == v for k, v in fit["signature"].items()):
+            fit["observed"] = dict(peak_mb=obs.get("peakUsedMb"), median_mb=obs.get("medianUsedMb"),
+                                   pressure=obs.get("maxPressureLevel", 0),
+                                   pressure_seen=not (obs.get("maxPressureLevel", 0) <= 1 and
+                                                      (obs.get("overTargetSamples") or 0) * 100 <= (obs.get("totalSamples") or 1)))
+        trims, current = [], fit
+        for key, value in VRAM_TRIMS:
+            if current["verdict"] == "fits":
+                break
+            if current["verdict"] != "over" and key not in ("dlssInt8", "dlssPreset"):
+                continue
+            if key not in current["flagged"] or key in locked:
+                continue
+            if key == "texture_detail" and values.get(key) == value:
+                continue
+            launch_key = key in VRAM_LAUNCH_KEYS
+            before = (launch if launch_key else values).get(key)
+            (launch if launch_key else values)[key] = value
+            nxt = meas()
+            if nxt["estimated_mb"] >= current["estimated_mb"] and key not in ("dlssInt8", "dlssPreset"):
+                if before is None:
+                    (launch if launch_key else values).pop(key, None)
+                else:
+                    (launch if launch_key else values)[key] = before
+                continue
+            trims.append(dict(key=key, value=value, launcher=launch_key, saves_mb=current["estimated_mb"] - nxt["estimated_mb"]))
+            current = nxt
+        fit["trims"] = trims
+        fit["after_trims"] = dict(verdict=current["verdict"], estimated_mb=current["estimated_mb"]) if trims else None
+        fit.pop("signature", None)
+        fit["uncertainty_mb"] = 150 if fit.get("observed") else 300
+        return fit
+    except Exception:
+        return None
 
 # ---------------------------------------------------------------- preset codes: share settings as a short text code
 PRESET_TAG = "SAMMICH1-"
@@ -4596,6 +5007,12 @@ def vodka_compat_check(version, force=False):
     try:
         src = _gh_get(url, binary=True, limit=3_000_000).decode("utf-8", "replace")
         theirs = parse_vodka_settings(src)
+        try:   # VODKA 0.8.0+ keeps the F9/F10 overlay settings in a second file; older tags don't have it
+            extra = _gh_get(url.replace("larp-game/src/settings.rs", "larp-hle/src/settings/panels.rs"),
+                            binary=True, limit=500_000).decode("utf-8", "replace")
+            theirs.update({k: v for k, v in parse_vodka_settings(extra).items() if k not in theirs})
+        except Exception:
+            pass
         if len(theirs) < 20:
             raise ValueError("the settings list didn't look right")
     except Exception as e:
@@ -6706,6 +7123,19 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self.send(200, '{"ok":true}')
         if p == "/api/preset/export":
             return self.send(200, json.dumps(preset_export()))
+        if p == "/api/fit":
+            inp = getattr(TUNER, "_fit_inputs", None)
+            vals = body.get("values") if isinstance(body.get("values"), dict) else {}
+            if not inp:
+                return self.send(200, json.dumps(None))
+            model, g_, launch, saved, disp, obs = inp
+            merged = dict(saved)
+            merged.update({str(k): str(v) for k, v in list(vals.items())[:400]})
+            fit = vram_fit(model, g_, launch, merged, disp, obs)
+            ms = getattr(TUNER, "_fit_measured", None)
+            if fit and ms:
+                fit["measured"] = dict(ms, same=same_settings(ms, merged))
+            return self.send(200, json.dumps(fit))
         if p == "/api/preset/import":
             return self.send(200, json.dumps(preset_import(body.get("code"))))
         if p == "/api/compare":
