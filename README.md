@@ -31,6 +31,7 @@ It reads your hardware, VODKA's settings file and VODKA's own session logs. It e
 - **Every setting, explained:** all of VODKA's settings, including the untested ones its launcher doesn't show, with plain-language descriptions, when each change takes effect, and warnings for values that crash, look wrong, need a missing download or do nothing on your card.
 - **Auto preset:** scans your GPU, CPU and RAM, then tunes over a few play sessions. *Climb up* raises quality one step at a time; *Start at max* begins high and backs off whatever causes trouble. Settings you mark *keep as is* are never touched.
 - **Learns from your sessions:** judges each session from VODKA's logs (frame rate, video memory, system RAM, stutter, crashes) and tells CPU-side stutter from GPU-side stutter, so it lowers the right settings.
+- **🎯 Frame rate target:** pick the real fps you want. Auto tunes toward it (including the frame rate cap it needs), and the Tune tab lists the changes most likely to get you there, biggest first, with one-click apply.
 - **Video memory estimate:** uses VODKA's own model, the same one its launcher shows, updated live as you change settings. Next to it is what your last session really used, because the measurement beats any estimate.
 - **Stable snapshots:** remembers setups that ran well and restores one in a click.
 
