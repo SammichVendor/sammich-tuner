@@ -6,7 +6,7 @@ body:
     attributes:
       value: |
         Thanks for helping improve Sammich Tuner!
-        **Tip:** the tuner can fill this in for you. In the tuner, open **🐞 Report a problem** and click **📤 Share report**.
+        **Tip:** the tuner can fill this in for you. In the tuner, open **🩺 Troubleshooter** (or **Sessions & crashes**) and click **📤 Share report**.
   - type: dropdown
     id: runner
     attributes:
@@ -22,7 +22,7 @@ body:
     attributes:
       label: Versions
       description: The Sammich Tuner version (top left of the window) and your runner's version.
-      placeholder: "Tuner v2.15.0, VODKA 0.7.0"
+      placeholder: "Tuner v2.27.1, VODKA 0.8.1"
     validations:
       required: true
   - type: input
@@ -40,6 +40,8 @@ body:
         - label: Blocky or pixelated shadows, or black squares
         - label: Flickering lights, shadows or car windows
         - label: Things popping in and out
+        - label: Shimmering trees or foliage
+        - label: Out of video memory
         - label: Ghosting, smearing or trails
         - label: Something else
   - type: textarea
