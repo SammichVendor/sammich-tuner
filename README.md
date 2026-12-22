@@ -2,7 +2,7 @@
 
 # 🥪 Sammich Tuner
 
-**A graphics tuning companion built for the VODKA GTA VI runner on Windows**
+**A graphics tuning companion for the VODKA and Larp More Better GTA VI runners on Windows**
 
 ![Platform](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-0078D6)
 ![Python](https://img.shields.io/badge/python-3.10%2B-3776AB)
@@ -62,6 +62,7 @@ Sammich Tuner was designed around **VODKA**, and VODKA is where it works best. E
 | Runner | Status |
 |---|---|
 | **VODKA** 0.8.x | ✅ **Fully supported.** The focus of the project: every feature above. |
+| **Larp More Better** 0.8.x | 🧪 **New.** Settings (all of `lmb.toml`), launcher, session history, Auto, the Troubleshooter and the frame rate target. Its logs don't include video memory or stutter details, so sessions are judged by frame rate and crashes. |
 | **LarpCity Community** and other larp-based runners | ⚠️ **Experimental.** The tuner can find them and change their settings, but this has only been tried briefly to confirm it works. It hasn't been tested in regular play, so problems are unknown. |
 
 > [!WARNING]
