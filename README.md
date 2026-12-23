@@ -6,7 +6,7 @@
 
 ![Platform](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-0078D6)
 ![Python](https://img.shields.io/badge/python-3.10%2B-3776AB)
-![VODKA](https://img.shields.io/badge/VODKA-0.9.0-8A2BE2)
+![VODKA](https://img.shields.io/badge/VODKA-0.9.1-8A2BE2)
 ![Status](https://img.shields.io/badge/status-work%20in%20progress-orange)
 ![Updates](https://img.shields.io/badge/updates-signed-success)
 
