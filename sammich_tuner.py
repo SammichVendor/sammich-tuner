@@ -11,11 +11,12 @@ Only the Python standard library is used. The page is served on 127.0.0.1 only a
 request must carry a random token, so other websites can't change your files.
 Every save makes a timestamped backup first (see the Backups tab).
 """
+import statistics
 import argparse, datetime, glob, http.server, json, os, re, secrets, shutil, socketserver
 import math, subprocess, sys, threading, time, urllib.parse, webbrowser
 
 APP = "Sammich Tuner"
-APP_VERSION = "2.33.0"
+APP_VERSION = "2.37.2"
 SCHEMA = json.loads(r'''{"schema":[{"key":"display_mode","section":"picture","label":"Window mode","desc":"Borderless: fills the whole monitor with Direct Flip and instant Alt+Tab (default). Windowed: standard movable window with a frame. Alt+Enter toggles while playing.","values":["default","borderless","windowed"],"effect":"at once","env":"LARP_DISPLAY_MODE","cat":"Display"},{"key":"first_person_fov","section":"picture","label":"First-person field of view","desc":"Base horizontal field of view in first person, at 16:9. Zooming still works.","values":["default","70","71","72","73","74","75","76","77","78","79","80","81","82","83","84","85","86","87","88","89","90","91","92","93","94","95","96","97","98","99","100","101","102","103","104","105","106","107","108","109","110","111","112","113","114","115","116","117","118","119","120"],"effect":"at once","env":null,"cat":"Display"},{"key":"panel_scale","section":"picture","label":"Performance overlay size","desc":"Size of the F9 performance overlay and its text. Large sizes shrink to fit the screen.","values":["default","75%","100%","125%","150%","200%"],"effect":"at once","env":"LARP_PANEL_SCALE","cat":"Display"},{"key":"panel_position","section":"picture","label":"Performance overlay position","desc":"Which corner of the screen shows the F9 performance overlay. Game default is top left.","values":["default","top-left","top-right","bottom-left","bottom-right"],"effect":"at once","env":"LARP_PANEL_POSITION","cat":"Display"},{"key":"menu_scale","section":"picture","label":"Settings menu size","desc":"Size of the F10 settings menu and its text. It stays centered. Game default is 100%.","values":["default","75%","80%","85%","90%","95%","100%","105%","110%","115%"],"effect":"at once","env":"LARP_MENU_SCALE","cat":"Display"},{"key":"overlay_opacity","section":"picture","label":"Overlay opacity","desc":"How see-through F9, F10 and VODKA's notices are. Lower shows more of the game behind them; text stays solid. Game default is 80%.","values":["default","40%","45%","50%","55%","60%","65%","70%","75%","80%","85%","90%","95%","100%"],"effect":"at once","env":"LARP_OVERLAY_OPACITY","cat":"Display"},{"key":"perf_alerts","section":"picture","label":"Perf Alerts","desc":"VODKA's on-screen warning when video memory, RAM or shader compiling hurts fps (F11 hides it). Auto warns only on sustained problems; Always also shows what limits fps at the top; Off shows none.","values":["default","auto","always","off"],"effect":"at once","env":null,"cat":"Display"},{"key":"hdr","section":"picture","label":"HDR10","desc":"HDR10 output (BT.2020 PQ). Requires Windows HDR turned on for your display; falls back cleanly to SDR otherwise.","values":["default","off","on"],"effect":"at the next start (the title queries HDR capability once at startup)","env":"LARP_HDR","cat":"Display"},{"key":"hdr_peak_brightness","section":"picture","label":"HDR peak brightness","desc":"Brightest highlights in HDR, in nits. Set it to your display's peak brightness. The game's default is 1000. Only matters with HDR10 on.","values":["default","400","500","600","700","800","900","1000","1100","1200","1300","1400","1500","1600","1700","1800","1900","2000","2500","3000","4000"],"effect":"at once","env":null,"cat":"Display"},{"key":"hdr_black_level","section":"picture","label":"HDR black level","desc":"How dark the shadows get in HDR. Lower gives deeper blacks. The game's default is 50. Only matters with HDR10 on.","values":["default","0","5","10","15","20","25","30","35","40","45","50","55","60","65","70","75","80","85","90","95","100"],"effect":"at once","env":null,"cat":"Display"},{"key":"hdr_brightness","section":"picture","label":"HDR brightness","desc":"Overall brightness of the picture in HDR. Highlights stay under the peak brightness. The game's default is 50. Only matters with HDR10 on.","values":["default","0","5","10","15","20","25","30","35","40","45","50","55","60","65","70","75","80","85","90","95","100"],"effect":"at once","env":null,"cat":"Display"},{"key":"hdr_paper_white","section":"picture","label":"HDR HUD brightness","desc":"Brightness of the HUD, the game's menus and the F9 and F10 overlays in HDR, in nits. The default is 150. Only matters with HDR10 on.","values":["default","80","100","120","150","180","203","250","300","400","500"],"effect":"at once","env":"LARP_HDR_PAPER_WHITE","cat":"Display"},{"key":"frame_rate","section":"picture","label":"Frame-rate cap","desc":"Frames a second the title aims for: the frame interval it asks for and the least step of its game clock.","values":["default","20","30","40","60","120"],"effect":"at once","env":"LARP_FRAME_RATE","cat":"Display"},{"key":"frame_pacing","section":"picture","label":"Smooth frame pacing","desc":"Keeps frames evenly spaced when the game runs below the frame rate limit (on by default in 0.9). May add a little input delay.","values":["default","off","on"],"effect":"at once","env":"LARP_FRAME_PACING","cat":"Display","since":"0.9.0"},{"key":"upscaler","section":"picture","label":"Upscaler","desc":"What upscales the picture: NVIDIA DLSS, or AMD FSR (FSR 4 on the AMD cards that have it, else FSR 3.1), in place of the title's own, which renders at two thirds of the output size (off).","values":["default","off","dlss","fsr","xess"],"effect":"at once: the title makes its renderer's resources again","env":"LARP_UPSCALER","cat":"Upscaling & frame generation"},{"key":"upscaler_mode","section":"picture","label":"Upscaler mode","desc":"Render size while DLSS or FSR upscales, each side as a part of the output's: native 1.0 (DLAA under DLSS, Native AA under FSR; Series X only, needs the most VRAM), ultra quality 0.77, quality 0.667, balanced 0.58, performance 0.5, ultra performance 0.333, to the nearest multiple of 16 pixels.","values":["default","native","ultra quality","quality","balanced","performance","ultra performance"],"effect":"at once: the title makes its renderer's resources again","env":"LARP_UPSCALER_SCALE","cat":"Upscaling & frame generation"},{"key":"upscaler_sharpening","section":"picture","label":"Upscaler sharpening","desc":"Sharpening strength for the upscaled picture (off to 1.0). RCAS or NIS work with DLSS and FSR; CAS with DLSS only.","values":["default","off","0.1","0.2","0.3","0.4","0.5","0.6","0.7","0.8","0.9","1"],"effect":"at once","env":"LARP_SHARPENING","cat":"Upscaling & frame generation"},{"key":"upscaler_sharpener","section":"picture","label":"Sharpening filter","desc":"Which sharpening filter runs on the upscaled picture: AMD RCAS (default; anti-ringing and denoise), NVIDIA NIS (VODKA 0.8.0+), both with DLSS or FSR, or AMD CAS (micro-contrast, DLSS only). Switches live.","values":["default","rcas","cas","nis"],"effect":"at once","env":"LARP_SHARPENER","cat":"Upscaling & frame generation"},{"key":"ray_reconstruction","section":"picture","label":"Ray Reconstruction","desc":"Use DLSS to denoise ray-traced reflections and shadows. Requires nvngx_dlssd.dll. The title's spatial filters are configured at startup.","values":["default","off","on"],"effect":"at once","env":"LARP_RR","cat":"Upscaling & frame generation"},{"key":"neural_rendering","section":"picture","label":"Neural Rendering (DLSS 5)","desc":"Experimental, off by default. Redraws lighting and detail with NVIDIA's neural model. Costs fps and video memory. Needs native Windows, an upscaler, and the Neural Rendering download from VODKA's Get Runtimes (System). RTX 50 uses NVIDIA's signed runtime; RTX 20/30/40 use a hash-pinned openNR loader and NVIDIA driver 610.88+.","values":["default","off","on"],"effect":"at once","env":null,"cat":"Upscaling & frame generation"},{"key":"neural_rendering_scale","section":"picture","label":"Neural Rendering resolution","desc":"Resolution the Neural Rendering model works at. Lower takes less GPU work and less fine detail; the display resolution stays the same. Only matters with Neural Rendering on.","values":["default","100%","75%","50%","25%"],"effect":"at once","env":null,"cat":"Upscaling & frame generation"},{"key":"neural_rendering_style","section":"picture","label":"Neural Rendering style","desc":"Natural keeps the game's exposure and colours (the default since VODKA 0.9). Standard and cinematic add stronger contrast and darker shadows.","values":["default","natural","standard","cinematic"],"effect":"at once","env":null,"cat":"Upscaling & frame generation","since":"0.9.0"},{"key":"neural_rendering_strength","section":"picture","label":"Neural Rendering strength","desc":"Blends DLSS 5's picture with the game's own, in linear light. Lower keeps more of the original lighting.","values":["default","100%","80%","60%","40%","20%"],"effect":"at once","env":null,"cat":"Upscaling & frame generation","since":"0.9.0"},{"key":"neural_rendering_detail","section":"picture","label":"Neural Rendering detail","desc":"Fine surface detail and micro-contrast DLSS 5 adds. Lower reduces the sharpening look without lowering resolution.","values":["default","100%","75%","50%","25%"],"effect":"at once","env":null,"cat":"Upscaling & frame generation","since":"0.9.0"},{"key":"neural_rendering_local_tone","section":"picture","label":"Neural Rendering local tone","desc":"Local contrast and tone mapping from DLSS 5 (default 0%).","values":["default","0%","25%","50%","75%","100%"],"effect":"at once","env":null,"cat":"Upscaling & frame generation","since":"0.9.0"},{"key":"neural_rendering_skin_detail","section":"picture","label":"Neural Rendering skin detail","desc":"Detail strength on character skin. Auto follows the model's default.","values":["default","auto","0%","25%","50%","75%","100%"],"effect":"at once","env":null,"cat":"Upscaling & frame generation","since":"0.9.0"},{"key":"neural_rendering_auto_mask","section":"picture","label":"Neural Rendering auto mask","desc":"Lets DLSS 5 mask characters and foreground elements on its own (default on).","values":["default","off","on"],"effect":"at once","env":null,"cat":"Upscaling & frame generation","since":"0.9.0"},{"key":"neural_rendering_preset","section":"picture","label":"Neural Rendering preset","desc":"Model variant: Auto lets the driver choose, A is the main model, B is lighter and faster.","values":["default","auto","a","b"],"effect":"at once","env":null,"cat":"Upscaling & frame generation","since":"0.9.0"},{"key":"neural_rendering_passes","section":"picture","label":"Neural Rendering passes","desc":"Stacks DLSS 5 more than once. Extra passes cost a lot of GPU time and video memory; 8 GB cards always run 1x.","values":["default","1x","2x","3x"],"effect":"at once","env":null,"cat":"Upscaling & frame generation","since":"0.9.0"},{"key":"frame_generation","section":"picture","label":"Frame generation","desc":"Pictures generated between the title's frames: one, two or three to each (2x to 4x; FSR is 2x; XeSS is 2x on NVIDIA/AMD and up to 4x on Intel Arc). Needs DLSS, FSR or XeSS upscaling.","values":["default","off","2x","3x","4x"],"effect":"at once","env":"LARP_FRAME_GENERATION","cat":"Upscaling & frame generation"},{"key":"frame_generator","section":"picture","label":"Frame generator","desc":"What generates the pictures between the title's frames: NVIDIA DLSS frame generation (Streamline; RTX 40/50 or MFG-Unlocker), AMD FSR (2x on any card), or Intel XeSS (2x on NVIDIA/AMD, 2x-4x on Intel Arc; libxess_fg.dll + libxell.dll in xess\\ beside vodka.exe; takes effect on restart).","values":["default","dlss","fsr","xess"],"effect":"at once","env":"LARP_FRAME_GENERATOR","cat":"Upscaling & frame generation"},{"key":"reflex","section":"picture","label":"NVIDIA Reflex","desc":"The driver starts each frame's game tick as late as the card can take the frame, so what the pad does shows sooner. Boost also holds the card at its highest clock. NVIDIA cards.","values":["default","off","on","boost"],"effect":"at once","env":"LARP_REFLEX","cat":"Upscaling & frame generation"},{"key":"frame_warp","section":"picture","label":"Reflex 2 Frame Warp (experimental)","desc":"Experimental, off by default. Warps each finished frame to your latest camera aim right before it's shown, for lower input lag; the HUD isn't warped. NVIDIA RTX only, needs an upscaler, and works alone or with DLSS frame generation (not FSR or XeSS frame generation). Needs NVIDIA's nvngx_latewarp.dll: install \"NVIDIA Reflex 2 Frame Warp\" from VODKA's System \u2192 Get Runtimes (VODKA 0.7.5+).","values":["default","off","on"],"effect":"at once","env":null,"cat":"Upscaling & frame generation"},{"key":"frame_warp_reach","section":"picture","label":"Frame Warp reach","desc":"How far (in degrees) Frame Warp may turn a frame; it uses less in third person, in vehicles and at low fps. Above 1.9\u00b0 leaves NVIDIA's cleanest setting and edges smear more. Only matters with Frame Warp on.","values":["default","1.0","1.5","1.9","2.5","3.0","4.0"],"effect":"at once","env":"LARP_FRAME_WARP_MAX_DEG","cat":"Upscaling & frame generation"},{"key":"texture_detail","section":"picture","label":"Texture detail","desc":"Streamed textures one or two levels coarser than the title asks for, at every distance: each level down takes about three quarters off the nearest textures' memory on the card. For a card whose memory fills (the VRAM row of the panel, F9).","values":["default","full","1 level down","2 levels down"],"effect":"at once","env":"LARP_TEXTURE_DETAIL","cat":"Textures & streaming"},{"key":"depth_of_field","section":"picture","label":"Depth of field","desc":"Experimental. Off: no depth-of-field blur, everything stays in focus.","values":["default","off","on"],"effect":"at the next start (the title's shaders are translated with it once, at start)","env":"LARP_DEPTH_OF_FIELD","cat":"Screen effects"},{"key":"first_person","section":"picture","label":"First-person view","desc":"Switches to the character's view on foot and while driving. F7 also toggles it. Game build 1.0.2.1 only.","values":["default","off","on"],"effect":"at once","env":"LARP_FIRST_PERSON","cat":"World & CPU load"},{"key":"vignette","section":"picture","label":"Vignette","desc":"Experimental. Off: the corners of the picture are not darkened (the final pass runs a little slower).","values":["default","off","on"],"effect":"at the next start (the title's shaders are translated with it once, at start)","env":"LARP_VIGNETTE","cat":"Screen effects"},{"key":"color_filter","section":"picture","label":"Colour filter (yellow cast)","desc":"Reduces the game's yellow cast. 0% leaves it unchanged; 100% is the strongest correction.","values":["default","0%","25%","50%","75%","100%"],"effect":"at once","env":"LARP_COLOR_FILTER","cat":"Screen effects","since":"0.9.0"},{"key":"aim_vignette","section":"picture","label":"Aim and speed vignette","desc":"Experimental, game build 1.0.2.1 only. Off: no dark vignette when aiming or moving fast; the exposure then stays as it is too.","values":["default","off","on"],"effect":"at the next start (the title's code is patched for it once, before it runs)","env":"LARP_AIM_VIGNETTE","cat":"Screen effects"},{"key":"dark_edges","section":"picture","label":"Dark screen edges","desc":"Experimental, partial: if square blocks show, turn it back on. Off: the top, bottom and sides are not darkened.","values":["default","off","on"],"effect":"at the next start (the title's shaders are translated with it once, at start)","env":"LARP_DARK_EDGES","cat":"Screen effects"},{"key":"heat_haze","section":"picture","label":"Heat haze","desc":"Experimental. Off: skips heat shimmer distortion while keeping sky and atmosphere intact.","values":["default","off","on"],"effect":"at the next start (the title's shaders are translated with it once, at start)","env":"LARP_HEAT_HAZE","cat":"Screen effects"},{"key":"draw_scale","section":"picture","label":"Draw distance scale","desc":"Scales object and grass detail distances and raises small-object culling below 100% to cut CPU draw calls live.","values":["default","20%","30%","40%","50%","60%","70%","80%","90%","100%","125%","150%"],"effect":"at once","env":"LARP_DRAW_SCALE","cat":"World & CPU load"},{"key":"crowd_density","section":"picture","label":"Crowd density","desc":"Scales ambient pedestrian and scenario spawn density live (0% to 150%) to cut CPU AI and draw load (1.0.2.1).","values":["default","0%","10%","25%","40%","50%","65%","75%","85%","100%","125%","150%"],"effect":"at once","env":"LARP_CROWD_DENSITY","cat":"World & CPU load"},{"key":"traffic_density","section":"picture","label":"Traffic density","desc":"Scales road and parked vehicle spawn density live (0% to 150%) to cut CPU simulation and draw load (1.0.2.1).","values":["default","0%","10%","25%","40%","50%","65%","75%","85%","100%","125%","150%"],"effect":"at once","env":"LARP_TRAFFIC_DENSITY","cat":"World & CPU load"},{"key":"scaling_mode","section":"picture","label":"Render scale (title's)","desc":"The title's own render size as a part of the output size; while DLSS or FSR upscales its size is used instead.","values":["default","1/1","1/2","2/3","3/4","4/5","5/6","7/8","9/10","11/12","14/15","29/30"],"effect":"at once: the title makes its renderer's resources again","env":null,"cat":"Upscaling & frame generation"},{"key":"taa","section":"picture","label":"Temporal anti-aliasing","desc":"The title's temporal anti-aliasing: 0 turns it off, above 0 on (1 is the title's default).","values":["default","0","1","2"],"effect":"at once: the title makes its renderer's resources again","env":null,"cat":"Upscaling & frame generation"},{"key":"motion_blur","section":"picture","label":"Motion blur","desc":"The title's motion blur.","values":["default","off","on"],"effect":"at once: the title makes its renderer's resources again","env":null,"cat":"Screen effects"},{"key":"motion_blur_limit","section":"picture","label":"Motion blur limit","desc":"Longest blur, the limit of the motion blur's length (the title's default is 16).","values":["default","4","8","12","16","24","32"],"effect":"at once","env":null,"cat":"Screen effects"},{"key":"motion_blur_scale","section":"picture","label":"Motion blur scale","desc":"Strength of the motion blur, a factor on its length (the title's default is 1).","values":["default","0.25","0.5","0.75","1","1.5","2"],"effect":"at once","env":null,"cat":"Screen effects"},{"key":"gamma","section":"picture","label":"Gamma","desc":"The picture's gamma, 2.4 at the title's default of 15 (gamma x 0.0533 + 1.6).","values":["default","0","1","2","3","4","5","6","7","8","9","10","11","12","13","14","15","16","17","18","19","20","21","22","23","24","25","26","27","28","29","30"],"effect":"at once","env":null,"cat":"Display"},{"key":"sync_interval","section":"picture","label":"Sync interval","desc":"Display refreshes a frame; it sets the frame rate only while the frame-rate cap is 0.","values":["default","1","2","3","4"],"effect":"at once: the title makes its renderer's resources again","env":null,"cat":"Display"},{"key":"desired_fps","section":"untested","label":"Desired frame rate","desc":"A frame rate the title keeps beside the cap; no reader of it was found.","values":["default","30","40","60"],"effect":"at once","env":null,"cat":"World & CPU load"},{"key":"directional_shadow_quality","section":"untested","label":"Sun shadow quality","desc":"Quality of the sun's shadows.","values":["default","low","medium","high","ultra"],"effect":"at once: the title makes its renderer's resources again","env":null,"cat":"Lighting & shadows"},{"key":"global_illumination_quality","section":"untested","label":"Global illumination quality","desc":"Quality of the global illumination.","values":["default","low","medium","high","ultra"],"effect":"at once: the title makes its renderer's resources again","env":null,"cat":"Lighting & shadows"},{"key":"graphics_quality_preset","section":"untested","label":"Graphics quality preset","desc":"The title's graphics preset number; no reader of it was found.","values":["default","0","1","2","3"],"effect":"at once","env":null,"cat":"World & CPU load"},{"key":"lighting_quality","section":"untested","label":"Lighting quality","desc":"Quality of the lighting.","values":["default","low","medium","high","ultra"],"effect":"at once","env":null,"cat":"Lighting & shadows"},{"key":"local_shadow_quality","section":"untested","label":"Local shadow quality","desc":"Quality of the shadows of local lights.","values":["default","low","medium","high","ultra"],"effect":"at once: the title makes its renderer's resources again","env":null,"cat":"Lighting & shadows"},{"key":"mirror_quality","section":"untested","label":"Mirror quality","desc":"Quality of mirror reflections.","values":["default","low","medium","high","ultra"],"effect":"at once: the title makes its renderer's resources again","env":null,"cat":"Ray tracing & reflections"},{"key":"particle_quality","section":"untested","label":"Particle quality","desc":"Quality of particles.","values":["default","low","medium","high","ultra"],"effect":"at once","env":null,"cat":"Water, fog & particles"},{"key":"reflection_quality","section":"untested","label":"Reflection quality","desc":"Quality of reflections.","values":["default","low","medium","high","ultra"],"effect":"at once: the title makes its renderer's resources again","env":null,"cat":"Ray tracing & reflections"},{"key":"subsurface_scatter_quality","section":"untested","label":"Subsurface scattering","desc":"Quality of subsurface scattering (skin and the like).","values":["default","low","medium","high","ultra"],"effect":"at once: the title makes its renderer's resources again","env":null,"cat":"Lighting & shadows"},{"key":"tessellation","section":"untested","label":"Tessellation","desc":"Tessellation level.","values":["default","low","medium","high","ultra"],"effect":"at once","env":null,"cat":"Detail & distance"},{"key":"texture_quality","section":"untested","label":"Texture quality","desc":"Texture quality; no reader of it was found.","values":["default","low","medium","high","ultra"],"effect":"at once","env":null,"cat":"Textures & streaming"},{"key":"volumetrics_quality","section":"untested","label":"Volumetrics quality","desc":"Quality of volumetric effects (fog, light shafts).","values":["default","low","medium","high","ultra"],"effect":"at once","env":null,"cat":"Water, fog & particles"},{"key":"water_quality","section":"untested","label":"Water quality","desc":"Quality of water.","values":["default","low","medium","high","ultra"],"effect":"at once","env":null,"cat":"Water, fog & particles"},{"key":"async_compute_enabled","section":"untested","label":"Asynchronous compute","desc":"Lets the title run work on its asynchronous compute queue.","values":["default","off","on"],"effect":"at once","env":null,"cat":"Engine internals"},{"key":"alpha_transmission","section":"untested","label":"Light through thin surfaces","desc":"Quality of light through thin surfaces (leaves, cloth).","values":["default","low","medium","high","ultra"],"effect":"at once","env":null,"cat":"Lighting & shadows"},{"key":"bvh_quality","section":"untested","label":"Ray-tracing structure quality","desc":"Quality of the ray-tracing structures.","values":["default","low","medium","high","ultra"],"effect":"at once","env":null,"cat":"Ray tracing & reflections"},{"key":"damage_models_enabled","section":"untested","label":"Damage models","desc":"Damage models of vehicles and objects.","values":["default","off","on"],"effect":"at once","env":null,"cat":"World & CPU load"},{"key":"decal_quality","section":"untested","label":"Decal quality","desc":"Quality of decals.","values":["default","low","medium","high","ultra"],"effect":"at once","env":null,"cat":"Detail & distance"},{"key":"decoration_resolution_shift","section":"untested","label":"Decoration texture shift","desc":"Resolution of decoration textures, as a power-of-two shift down.","values":["default","0","1","2","3"],"effect":"at once: the title makes its renderer's resources again","env":null,"cat":"Textures & streaming"},{"key":"deepsurface_quality","section":"untested","label":"Deep surface quality","desc":"Quality of deep surfaces (snow, mud, sand that deforms).","values":["default","low","medium","high","ultra"],"effect":"at once: the title makes its renderer's resources again","env":null,"cat":"Detail & distance"},{"key":"directional_screen_space_shadow_quality","section":"untested","label":"Sun screen-space shadows","desc":"Quality of the sun's screen-space shadows.","values":["default","0","1","2","3"],"effect":"at once","env":null,"cat":"Lighting & shadows"},{"key":"fur_display_quality","section":"untested","label":"Fur display quality","desc":"Quality of fur.","values":["default","low","medium","high","ultra"],"effect":"at once","env":null,"cat":"Detail & distance"},{"key":"grass_lod","section":"untested","label":"Grass detail distance","desc":"Distance scale of grass detail.","values":["default","0.25","0.5","0.75","1","1.5","2","4"],"effect":"at once","env":null,"cat":"Detail & distance"},{"key":"hair_gpu_memory_budget","section":"untested","label":"Hair memory budget","desc":"Memory budget of hair on the card.","values":["default","low","medium","high","ultra"],"effect":"at once","env":null,"cat":"Detail & distance"},{"key":"hair_simulation_quality","section":"untested","label":"Hair simulation quality","desc":"Quality of the hair simulation.","values":["default","low","medium","high","ultra"],"effect":"at once","env":null,"cat":"Detail & distance"},{"key":"lod_scale","section":"untested","label":"Object detail distance","desc":"Distance scale of object detail.","values":["default","0.25","0.5","0.75","1","1.5","2","4"],"effect":"at once","env":null,"cat":"Detail & distance"},{"key":"tex_lod_scale_global","section":"untested","label":"Texture distance, all","desc":"Texture detail distance scale, all textures.","values":["default","0.25","0.5","0.75","1","1.5","2","4"],"effect":"at once","env":null,"cat":"Textures & streaming"},{"key":"tex_lod_scale_mat_high","section":"untested","label":"Texture distance, high mat","desc":"Texture detail distance scale, high-detail materials.","values":["default","0.0625","0.125","0.1875","0.25","0.375","0.5","1"],"effect":"at once","env":null,"cat":"Textures & streaming"},{"key":"tex_lod_scale_mat_med","section":"untested","label":"Texture distance, medium mat","desc":"Texture detail distance scale, medium-detail materials.","values":["default","0.125","0.25","0.375","0.5","0.75","1","2"],"effect":"at once","env":null,"cat":"Textures & streaming"},{"key":"tex_lod_scale_mat_low","section":"untested","label":"Texture distance, low mat","desc":"Texture detail distance scale, low-detail materials.","values":["default","0.25","0.5","0.75","1","1.5","2","4"],"effect":"at once","env":null,"cat":"Textures & streaming"},{"key":"tex_lod_scale_buildings","section":"untested","label":"Texture distance, buildings","desc":"Texture detail distance scale, buildings.","values":["default","0.25","0.5","0.75","1","1.5","2","4"],"effect":"at once","env":null,"cat":"Textures & streaming"},{"key":"tex_lod_scale_objects","section":"untested","label":"Texture distance, objects","desc":"Texture detail distance scale, objects.","values":["default","0.25","0.5","0.75","1","1.5","2","4"],"effect":"at once","env":null,"cat":"Textures & streaming"},{"key":"tex_lod_scale_hd","section":"untested","label":"Texture distance, HD models","desc":"Texture detail distance scale, high-detail models.","values":["default","0.25","0.5","0.75","1","1.5","2","4"],"effect":"at once","env":null,"cat":"Textures & streaming"},{"key":"tex_lod_scale_orphan_hd","section":"untested","label":"Texture distance, lone HD","desc":"Texture detail distance scale, high-detail models without a parent.","values":["default","0.25","0.5","0.75","1","1.5","2","4"],"effect":"at once","env":null,"cat":"Textures & streaming"},{"key":"tex_lod_scale_lod","section":"untested","label":"Texture distance, distant","desc":"Texture detail distance scale, distant models.","values":["default","0.5","1","1.5","2","3","4","8"],"effect":"at once","env":null,"cat":"Textures & streaming"},{"key":"tex_lod_scale_slod1","section":"untested","label":"Texture distance, far 1","desc":"Texture detail distance scale, far models, level 1.","values":["default","1","2","3","4","6","8","16"],"effect":"at once","env":null,"cat":"Textures & streaming"},{"key":"tex_lod_scale_slod2","section":"untested","label":"Texture distance, far 2","desc":"Texture detail distance scale, far models, level 2.","values":["default","2","4","6","8","12","16","32"],"effect":"at once","env":null,"cat":"Textures & streaming"},{"key":"tex_lod_scale_slod3","section":"untested","label":"Texture distance, far 3","desc":"Texture detail distance scale, far models, level 3.","values":["default","4","8","12","16","24","32","64"],"effect":"at once","env":null,"cat":"Textures & streaming"},{"key":"tex_lod_scale_slod4","section":"untested","label":"Texture distance, far 4","desc":"Texture detail distance scale, far models, level 4.","values":["default","8","16","24","32","48","64","128"],"effect":"at once","env":null,"cat":"Textures & streaming"},{"key":"small_cull_threshold","section":"untested","label":"Small object cull size","desc":"Size under which small objects are not drawn.","values":["default","0","0.5","1","2","4"],"effect":"at once","env":null,"cat":"Detail & distance"},{"key":"max_tex_upgrades_per_frame","section":"untested","label":"Texture upgrades a frame","desc":"Texture detail upgrades the streamer makes a frame at most.","values":["default","1","2","5","10","20","40"],"effect":"at once","env":null,"cat":"Textures & streaming"},{"key":"texture_streaming_quality","section":"untested","label":"Texture streaming quality","desc":"Quality of texture streaming.","values":["default","low","medium","high","ultra"],"effect":"at once","env":null,"cat":"Textures & streaming"},{"key":"lens_flares_screen_res_div_exponent","section":"untested","label":"Lens flare resolution shift","desc":"Resolution of lens flares, as a power-of-two division of the screen.","values":["default","0","1","2","3","4"],"effect":"at once","env":null,"cat":"Screen effects"},{"key":"ped_max_texture_quality","section":"untested","label":"People texture limit","desc":"Highest texture quality of people.","values":["default","low","medium","high","ultra"],"effect":"at once","env":null,"cat":"Textures & streaming"},{"key":"ped_prop_max_texture_quality","section":"untested","label":"People props texture limit","desc":"Highest texture quality of people's props.","values":["default","low","medium","high","ultra"],"effect":"at once","env":null,"cat":"Textures & streaming"},{"key":"pom_quality","section":"untested","label":"Parallax occlusion quality","desc":"Quality of parallax occlusion mapping.","values":["default","low","medium","high","ultra"],"effect":"at once","env":null,"cat":"Detail & distance"},{"key":"rt_directional_shadows","section":"untested","label":"Ray-traced sun shadows","desc":"Ray-traced shadows of the sun.","values":["default","low","medium","high","ultra"],"effect":"at once","env":null,"cat":"Ray tracing & reflections"},{"key":"rt_local_shadows","section":"untested","label":"Ray-traced local shadows","desc":"Ray-traced shadows of local lights.","values":["default","low","medium","high","ultra"],"effect":"at once","env":null,"cat":"Ray tracing & reflections"},{"key":"rt_lod_light_shadows","section":"untested","label":"Ray-traced distant lights","desc":"Ray-traced shadows of distant lights.","values":["default","off","on"],"effect":"at once","env":null,"cat":"Ray tracing & reflections"},{"key":"rt_dynamic_shadows","section":"untested","label":"Ray-traced moving shadows","desc":"Ray-traced shadows of moving objects.","values":["default","off","on"],"effect":"at once","env":null,"cat":"Ray tracing & reflections"},{"key":"full_reflections","section":"picture","label":"Full-detail reflections","desc":"Ray-traced reflections at full detail on every quality level, like the game's Ultra does. Sharper water and glass; costs GPU time.","values":["default","off","on"],"effect":"at the next start","env":"LARP_FULL_REFLECTIONS","cat":"Ray tracing & reflections","since":"0.9.0"},{"key":"raw_reflections","section":"picture","label":"Raw reflections","desc":"Sharper, fuller reflections, especially on water at night: the game hands them over unfiltered and Ray Reconstruction cleans them. Costs some GPU time and about 200 MB of video memory. Needs an NVIDIA RTX card with DLSS and Ray Reconstruction on at the start; both stay on while it runs.","values":["default","off","on"],"effect":"at the next start","env":"LARP_RR_RAW","cat":"Ray tracing & reflections","since":"0.9.1"},{"key":"shadow_alpha_shadow_quality","section":"untested","label":"See-through shadow quality","desc":"Quality of shadows of see-through surfaces.","values":["default","low","medium","high","ultra"],"effect":"at once","env":null,"cat":"Lighting & shadows"},{"key":"shadow_alpha_tinted_shadows","section":"untested","label":"Tinted see-through shadows","desc":"Tinted shadows of see-through surfaces.","values":["default","off","on"],"effect":"at once","env":null,"cat":"Lighting & shadows"},{"key":"shadow_grass_shadows","section":"untested","label":"Grass shadows","desc":"Quality of grass shadows.","values":["default","low","medium","high","ultra"],"effect":"at once","env":null,"cat":"Lighting & shadows"},{"key":"shadow_long_shadows","section":"untested","label":"Long shadows","desc":"Long shadows.","values":["default","off","on"],"effect":"at once","env":null,"cat":"Lighting & shadows"},{"key":"shadow_particle_shadows","section":"untested","label":"Particle shadows","desc":"Shadows of particles.","values":["default","off","on"],"effect":"at once","env":null,"cat":"Lighting & shadows"},{"key":"shadow_soft_shadows","section":"untested","label":"Soft shadows","desc":"Soft shadows.","values":["default","low","medium","high","ultra"],"effect":"at once: the title makes its renderer's resources again","env":null,"cat":"Lighting & shadows"},{"key":"sharpen_intensity","section":"untested","label":"Sharpening strength (adv.)","desc":"A second sharpening strength, of the advanced part; no reader of it was found.","values":["default","0","0.25","0.5","0.75","1","1.25","1.5","2"],"effect":"at once","env":null,"cat":"Screen effects"},{"key":"ssro_sample_count","section":"untested","label":"Screen-space samples","desc":"Samples of the screen-space reflection and occlusion.","values":["default","1","2","4","8"],"effect":"at once","env":null,"cat":"Lighting & shadows"},{"key":"transfer_queues_enabled","section":"untested","label":"Transfer queues","desc":"Lets the title use its transfer queues.","values":["default","off","on"],"effect":"at once","env":null,"cat":"Engine internals"},{"key":"tree_quality","section":"untested","label":"Tree quality","desc":"Quality of trees.","values":["default","low","medium","high","ultra"],"effect":"at once","env":null,"cat":"Detail & distance"},{"key":"tree_tessellation_enabled","section":"untested","label":"Tree tessellation","desc":"Tessellation of trees.","values":["default","off","on"],"effect":"at once","env":null,"cat":"Detail & distance"},{"key":"imposter_quality","section":"untested","label":"Imposter quality","desc":"Quality of imposters (flat stand-ins for distant objects).","values":["default","low","medium","high","ultra"],"effect":"at once","env":null,"cat":"Detail & distance"},{"key":"vehicle_lod_bias","section":"untested","label":"Vehicle detail bias","desc":"Detail bias of vehicles.","values":["default","-1","-0.5","0","0.5","1"],"effect":"at once","env":null,"cat":"Detail & distance"},{"key":"vehicle_max_texture_quality","section":"untested","label":"Vehicle texture limit","desc":"Highest texture quality of vehicles.","values":["default","low","medium","high","ultra"],"effect":"at once","env":null,"cat":"Textures & streaming"},{"key":"vehicle_hd_count","section":"untested","label":"High-detail vehicles","desc":"Vehicles in high detail at once.","values":["default","0","1","2","3","4","6","8"],"effect":"at once","env":null,"cat":"Detail & distance"},{"key":"volumetrics_lighting_quality","section":"untested","label":"Volumetric lighting quality","desc":"Quality of the lighting of volumetric effects.","values":["default","low","medium","high","ultra"],"effect":"at once: the title makes its renderer's resources again","env":null,"cat":"Water, fog & particles"},{"key":"volumetrics_raymarch_resolution_unclamped","section":"untested","label":"Volumetric full resolution","desc":"Ray marching of volumetric effects at an unclamped resolution.","values":["default","off","on"],"effect":"at once: the title makes its renderer's resources again","env":null,"cat":"Water, fog & particles"},{"key":"water_lighting_quality","section":"untested","label":"Water lighting quality","desc":"Quality of the lighting of water.","values":["default","low","medium","high","ultra"],"effect":"at once: the title makes its renderer's resources again","env":null,"cat":"Water, fog & particles"},{"key":"water_reflection_res_x","section":"untested","label":"Water reflection width","desc":"Width of the water reflection.","values":["default","256","512","1024","2048"],"effect":"at once","env":null,"cat":"Water, fog & particles"},{"key":"water_reflection_res_y","section":"untested","label":"Water reflection height","desc":"Height of the water reflection.","values":["default","128","256","512","1024"],"effect":"at once","env":null,"cat":"Water, fog & particles"},{"key":"water_reflection_ssr","section":"untested","label":"Water screen-space reflection","desc":"Screen-space reflections on water.","values":["default","off","on"],"effect":"at once","env":null,"cat":"Water, fog & particles"},{"key":"water_simulation_quality","section":"untested","label":"Water simulation quality","desc":"Quality of the water simulation.","values":["default","low","medium","high","ultra"],"effect":"at once: the title makes its renderer's resources again","env":null,"cat":"Water, fog & particles"},{"key":"water_surface_wave_sim_quality","section":"untested","label":"Water wave simulation","desc":"Quality of the water surface wave simulation.","values":["default","low","medium","high","ultra"],"effect":"at once","env":null,"cat":"Water, fog & particles"},{"key":"water_tessellation_quality","section":"untested","label":"Water tessellation","desc":"Tessellation of water.","values":["default","low","medium","high","ultra"],"effect":"at once","env":null,"cat":"Water, fog & particles"},{"key":"rain_fix","section":"picture","label":"Rain Fix","desc":"Opt-in fix that turns seasonal wet weather into proper falling rain and keeps rain matched to the weather. Default follows the launcher's toggle; On or Off overrides it at once. Missions and cutscenes keep their own weather.","values":["default","off","on"],"effect":"at once","env":null,"cat":"Water, fog & particles"},{"key":"weapon_max_texture_quality","section":"untested","label":"Weapon texture limit","desc":"Highest texture quality of weapons.","values":["default","low","medium","high","ultra"],"effect":"at once","env":null,"cat":"Textures & streaming"},{"key":"world_height_shadow_quality","section":"untested","label":"Height-map shadow quality","desc":"Quality of the world height-map shadows.","values":["default","0","1","2","3"],"effect":"at once","env":null,"cat":"Lighting & shadows"},{"key":"map_msaa","section":"untested","label":"Map multisampling","desc":"Multisampling of the map.","values":["default","off","on"],"effect":"at once","env":null,"cat":"Detail & distance"},{"key":"vrs_enabled","section":"untested","label":"Variable-rate shading","desc":"Variable-rate shading.","values":["default","off","on"],"effect":"at once","env":null,"cat":"Lighting & shadows"},{"key":"timecycle_quality","section":"untested","label":"Time-of-day quality","desc":"Quality of the time-of-day effects.","values":["default","low","medium","high","ultra"],"effect":"at once","env":null,"cat":"Lighting & shadows"},{"key":"manual_mip_bias","section":"untested","label":"Texture level bias","desc":"Texture level bias added by hand (below 0 sharper, above 0 blurrier).","values":["default","-2","-1","-0.5","0","0.5","1"],"effect":"at once","env":null,"cat":"Textures & streaming"},{"key":"texture_sharpness","section":"picture","label":"Texture sharpness","desc":"Sharp keeps fine texture detail when upscaling, as the game asks (default). Soft is one level softer, for grating or fabric that shimmers. Off looks blurry.","values":["default","sharp","soft","off"],"effect":"at the next start","env":"LARP_SECONDARY_MIP_BIAS","cat":"Textures & streaming","since":"0.9.0"},{"key":"anisotropic_filtering","section":"picture","label":"16x anisotropic filtering","desc":"Keeps roads, floors and walls sharp at low angles (on by default in 0.9). Off uses the game's own lower levels. Changing it prepares some pipelines again.","values":["default","off","on"],"effect":"at the next start","env":"LARP_ANISO_16","cat":"Textures & streaming","since":"0.9.0"},{"key":"left_stick_sensitivity","section":"picture","label":"Left stick sensitivity","desc":"Controller only. How far a full push of the left stick moves or steers. Below 100% you walk and steer less at full push; above 100% you reach full speed sooner. Game default is 100%. Menus always use the original stick response.","values":["default","25%","50%","60%","70%","80%","90%","100%","110%","120%","130%","140%","150%","175%","200%"],"effect":"at once","env":null,"cat":"Controller"},{"key":"left_stick_curve","section":"picture","label":"Left stick curve","desc":"Controller only. Quadratic makes small stick moves gentler (finer control) but a full push still does the full amount. Game default is linear. Menus always use the original stick response.","values":["default","linear","quadratic"],"effect":"at once","env":null,"cat":"Controller"},{"key":"right_stick_sensitivity","section":"picture","label":"Right stick sensitivity","desc":"Controller only. How fast a full push of the right stick turns the camera. Below 100% is slower, above is faster. Game default is 100%. Menus always use the original stick response.","values":["default","25%","50%","60%","70%","80%","90%","100%","110%","120%","130%","140%","150%","175%","200%"],"effect":"at once","env":null,"cat":"Controller"},{"key":"right_stick_curve","section":"picture","label":"Right stick curve","desc":"Controller only. Quadratic makes small camera moves gentler for finer aiming but keeps full-speed turning at full push. Game default is linear. Menus always use the original stick response.","values":["default","linear","quadratic"],"effect":"at once","env":null,"cat":"Controller"}],"categories":["Display","Controller","Upscaling & frame generation","Screen effects","World & CPU load","Textures & streaming","Detail & distance","Lighting & shadows","Ray tracing & reflections","Water, fog & particles","Engine internals"]}''')
 UI_HTML = r'''<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><title>Sammich Tuner</title>
@@ -115,6 +116,7 @@ th{color:var(--mute);font-weight:500}
 .dbox .dl{background:#12161d;border:1px solid var(--line);border-radius:10px;padding:8px 10px;margin-top:10px;font-family:Consolas,monospace;font-size:12px;max-height:180px;overflow:auto}
 .dbox input.din{width:100%;margin-top:10px;background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:8px 10px}
 .dbox .df{display:flex;gap:8px;justify-content:flex-end;margin-top:18px}
+.tgtTop{display:inline-flex;align-items:center;gap:2px}.tgtTop select{padding:5px 6px}
 .savespop{position:absolute;right:0;top:calc(100% + 6px);z-index:60;width:460px;max-width:92vw;background:var(--panel);border:1px solid var(--line);border-radius:10px;box-shadow:0 10px 30px #0008;padding:8px}
 .sprow{display:flex;gap:10px;align-items:center;padding:9px 8px;border-radius:8px}.sprow:hover{background:var(--panel2)}
 .spnm{font-weight:600}.spsub{font-size:11.5px;color:#9aa3b2;word-break:break-all;margin-top:2px}
@@ -193,6 +195,10 @@ th{color:var(--mute);font-weight:500}
   <div class="hgroup tune" id="grpTune"><span class="hlabel">⚙️ Tune settings</span><div class="hbtns">
    <button class="btn" id="autoBtn" onclick="autoPlan()" title="Scans your hardware and your last play sessions, then picks better settings. Run it after each session.">✨ Auto preset</button>
    <button class="btn" id="stableBtn" onclick="safeMenu()" title="Go back to settings from a session that ran well">↩️ Restore stable</button>
+   <span style="position:relative"><button class="btn" id="qualBtn" onclick="qualMenu(event)" title="Low, Medium, High or Ultra: every graphics setting set as high as that level, held to what your hardware and your past sessions say it can run, and fitted to your target FPS">📊 Quality ▾</button><div id="qualPop" class="savespop" style="display:none;left:0;right:auto"></div></span>
+   <label class="tgtTop" title="Desired target FPS: real frames per second, before frame generation. Quality levels and Auto aim for it."><span class="hlabel" style="margin:0 4px 0 2px">🎯 Target FPS</span><select id="tgtTop" onchange="tgtSet(this.value)"></select></label>
+   <label class="tgtTop" id="umBox" title="The DLSS (or FSR, XeSS) mode you want. Quality levels, Auto and the target FPS work around it."><span class="hlabel" id="umLab" style="margin:0 4px 0 2px">DLSS</span><select id="umTop" onchange="modePick('upscaler_mode',this.value)"></select></label>
+   <label class="tgtTop" id="fgBox" title="The frame generation multiplier you want. Quality levels, Auto and the target FPS work around it."><span class="hlabel" style="margin:0 4px 0 2px">Frame gen</span><select id="fgTop" onchange="modePick('frame_generation',this.value)"></select></label>
   </div></div>
   <div class="hgroup fix" id="grpFix"><span class="hlabel">🛠️ Fix problems</span><div class="hbtns">
    <button class="btn" id="bugBtn" onclick="bugOpen()" title="Pick what looked or felt wrong in the game. It suggests a setting change to try and checks after your next session whether it helped.">🩺 Troubleshooter<span id="bugBadge"></span></button>
@@ -349,10 +355,10 @@ const R={
    if(v!=="2x"&&g==="fsr")o.push(I("none","FSR frame generation is 2x only, so the launcher clamps this to 2x.","DOC"));
    if(v!=="2x"&&g==="xess"&&S.gpu.vendor!=="intel")o.push(I("none","XeSS frame generation is 2x on NVIDIA/AMD (3x/4x needs Intel Arc), so this gets clamped to 2x.","CHG"));
    if((isDef(g)||g==="dlss")){
-     const unl=S.launcher.useMfgUnlocker||S.env.LARP_MFG_UNLOCKER;
+     const unl=IS_LMB()&&s===40?cur("mfg_unlocker")!=="off"&&cur("latency_mode")!=="frame_warp":S.launcher.useMfgUnlocker||S.env.LARP_MFG_UNLOCKER;
      if(s&&s<40&&!unl)o.push(I("bad",`RTX ${s} cards need MFG-Unlocker for DLSS frame generation, and it's off in the launcher.`,"DOC"));
-     if(s===40&&v!=="2x"&&!unl)o.push(I("bad","RTX 40 needs MFG-Unlocker for 3x/4x, and it's off in the launcher.","DOC"));
-     if(s&&s<50&&v!=="2x"){const f=fixed("0.5.3");o.push(I(f.old?"risk":"info","MFG-Unlocker 3x/4x detection on RTX 20/30/40."+f.t,"CHG"))}
+     if(s===40&&v!=="2x"&&!unl)o.push(I("bad",IS_LMB()?"RTX 40 needs MFG Unlocker on Auto and Frame Warp off for 3x and up.":"RTX 40 needs MFG-Unlocker for 3x/4x, and it's off in the launcher.","DOC"));
+     if(!IS_LMB()&&s&&s<50&&v!=="2x"){const f=fixed("0.5.3");o.push(I(f.old?"risk":"info","MFG-Unlocker 3x/4x detection on RTX 20/30/40."+f.t,"CHG"))}
    }
    o.push(I("caution",`Generated frames add latency and can smear HUD text, thin lines and fast motion. ${v==="2x"?"":"3x/4x makes this more visible. "}Keep Reflex on.`,"EXP"));
    o.push(I("info","Turn on Hardware-accelerated GPU scheduling in Windows (the launcher's PC Setup checks it).","DOC"));
@@ -532,6 +538,7 @@ function banners(){
   {const cb=compatBanner(); if(cb)b.push(cb);}
   if((S.fixes_undone||[]).length){const lab=k=>((S.schema||[]).find(s=>s.key===k)||{}).label||k;
     b.push(`<div class="banner" style="border-color:var(--bad)"><b>⚠️ A fix you confirmed has been undone.</b> `+S.fixes_undone.map(x=>`<b>${esc(lab(x.key))}</b> is <b>${esc(x.now)}</b> again, but setting it to <b>${esc(x.fixed)}</b> fixed ${esc(String(x.label).toLowerCase())}. <a href="#" style="color:var(--acc)" onclick="setv('${x.key}','${esc(x.fixed)}');return false">Set it back to ${esc(x.fixed)}</a> (then Save).`).join(" ")+(S.fixes_undone.some(x=>(S.leave_alone||[]).includes(x.key))?` <span class="muted">It's on your "keep as is" list, so Auto won't change it for you.</span>`:"")+`</div>`);}
+  if(needsUnlock(saved("frame_generation"))) b.push(`<div class="banner" style="border-color:var(--bad)"><b>⚠️ ${esc(saved("frame_generation"))} frame generation isn't running.</b> ${fgBlock(esc(saved("frame_generation")))} <button class="btn small primary" onclick="unlockFg()">Fix it</button></div>`);
   if(IS_LMB()&&S.lmb_nr&&(S.lmb_nr.rejected||[]).length) b.push(`<div class="banner" style="border-color:var(--bad)"><b>⚠️ Larp More Better won't start with DLSS 5 on.</b> A DLSS 5 file in its folder isn't signed by NVIDIA, and LMB refuses unsigned files (the 2.31.0 tuner put it there on RTX 20/30/40 cards, sorry). <button class="btn small primary" onclick="nrRemove()">Remove it</button></div>`);
   if(IS_LMB()) b.push(`<div class="banner" style="border-color:#7a5a1a;background:#2a2312"><b>🧪 Larp More Better support is new.</b> The tuner reads and writes its <span class="mono">lmb.toml</span>, the same file its launcher and F10 menu use. LMB's logs show frame rate, frame pacing and crashes but not video memory or stutter details, so Auto and session results go by frame rate and crashes, and the video memory card stays VODKA-only.</div>`);
   else if(!IS_VODKA()) b.push(`<div class="banner" style="border-color:#7a5a1a;background:#2a2312"><b>⚠️ Experimental runner.</b> Sammich Tuner is built around VODKA, where it works best. With ${esc(RN())} it can read and change settings, but it has only had quick trials to confirm that, not regular testing, so issues are unknown. Advice, Auto preset decisions and problem fixes may be off or have no effect. Use at your own discretion; your settings file is still backed up before every change.</div>`);
@@ -836,7 +843,50 @@ async function savesMenu(ev){
       <div class="spsub mono">${esc(x.folder)}</div></div>
       <button class="btn small${x.exists?"":""}" ${x.exists?"":"disabled"} onclick="savesOpen('${x.id}')">Open</button></div>`).join("")
     :'<div class="spsub" style="padding:8px">No runners found.</div>')+
-    `<div class="spsub" style="word-break:normal;padding:8px 8px 4px;border-top:1px solid var(--line);margin-top:4px">To move progress between runners, close the game and copy <b>both</b> <span class="mono">saves</span> and <span class="mono">storage</span> into the other folder. Copying only <span class="mono">saves</span> makes the game start from scratch and overwrite it. Back up the destination first.</div>`;
+    (L.length>1?savesMove(L):"")+`<div id="svBk"></div>`;
+  savesBk();
+}
+function savesMove(L){
+  const has=L.filter(x=>x.newest).sort((a,b)=>b.newest-a.newest), src=has[0]||L[0], dst=L.find(x=>x.id!==src.id);
+  const opt=sel=>L.map(x=>`<option value="${x.id}" ${x.id===sel.id?"selected":""}>${esc(x.name)}</option>`).join("");
+  return `<div style="padding:10px 8px;border-top:1px solid var(--line);margin-top:4px"><div class="spnm">Copy a save to another launcher</div>
+    <div style="display:flex;gap:6px;align-items:center;margin-top:7px;flex-wrap:wrap"><select id="svFrom" aria-label="Copy from">${opt(src)}</select><span>→</span><select id="svTo" aria-label="Copy to">${opt(dst)}</select>
+    <button class="btn small primary" id="svGo" onclick="savesGo()">Copy…</button></div>
+    <div class="spsub" style="word-break:normal;margin-top:6px">Close the game first. Both launchers' saves are backed up before anything changes.</div></div>`;
+}
+const svT=t=>t?fmtT(t):"none";
+async function savesGo(){
+  const from=$("#svFrom").value,to=$("#svTo").value;
+  if(from===to){toast("Pick two different launchers","bad");return}
+  const P=await api("/api/saves/preview",{from,to});
+  document.getElementById("savesPop").style.display="none";
+  if(!P||!P.ok){dialog({icon:"⚠️",tone:"warn",title:"Can't copy these saves",body:esc((P&&P.error)||"Something went wrong."),ok:"OK",cancel:null});return}
+  const yes=await dialog({icon:P.older?"⚠️":"💾",tone:P.older?"warn":"ok",danger:P.older,title:P.older?`${esc(P.dst)} has newer progress`:`Copy saves from ${esc(P.src)} to ${esc(P.dst)}?`,
+    body:`${P.older?`You'd replace newer saves in <b>${esc(P.dst)}</b> with older ones from <b>${esc(P.src)}</b>. Did you mean to go the other way?`:""}<ul>
+      <li><b>${esc(P.src)}</b>: ${P.slots} save slot${P.slots===1?"":"s"}, last saved ${esc(svT(P.newest))}. Its saves stay where they are.</li>
+      <li><b>${esc(P.dst)}</b>: ${P.dst_newest?`last saved ${esc(svT(P.dst_newest))}. Slots replaced: ${P.replaced}.${P.kept?` Slots only it has, kept: ${P.kept}.`:""}`:"no saves yet."}</li>
+      <li>In-game options come along too. Photos on both sides are kept.</li>
+      <li>Both sides are backed up first, and you can undo this from the Saves menu.</li></ul>`,
+    ok:P.older?"Replace with older saves":"Back up and copy",cancel:"Cancel"});
+  if(!yes)return;
+  toast("Backing up and copying…");
+  const r=await api("/api/saves/migrate",{from,to});
+  if(!r||!r.ok){dialog({icon:"⚠️",tone:"warn",title:"The saves weren't copied",body:esc((r&&r.error)||"Something went wrong."),ok:"OK",cancel:null});return}
+  dialog({icon:"✅",tone:"ok",title:"Saves copied",body:`<b>${esc(r.dst)}</b> now has ${r.slots} save slot${r.slots===1?"":"s"}, checked against the originals. If something looks wrong in the game, open <b>💾 Saves</b> and restore the backup from ${esc(fmtT(Date.now()/1000))}.`,ok:"OK",cancel:null});
+}
+async function savesBk(){
+  const r=await api("/api/saves/backups",{}), el=document.getElementById("svBk"); if(!el||!r||!r.ok||!r.list.length)return;
+  el.innerHTML=`<details style="padding:8px;border-top:1px solid var(--line)"><summary style="cursor:pointer">Save backups (${r.list.length})</summary><div style="max-height:220px;overflow:auto">${r.list.map(b=>`<div style="margin-top:9px"><div>${esc(b.why||"Backup")}</div><div class="spsub">${esc(fmtT(b.time))}</div><div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:4px">${Object.entries(b.sides).map(([k,x])=>`<button class="btn small" onclick="savesRestore('${b.id}','${k}')">Restore ${esc(x.name)}</button>`).join("")}</div></div>`).join("")}</div>
+    <button class="btn small" style="margin-top:9px" onclick="api('/api/saves/backups',{open:true})">Open backup folder</button></details>`;
+  el._list=r.list;
+}
+async function savesRestore(id,side){
+  const b=(document.getElementById("svBk")._list||[]).find(x=>x.id===id), x=b&&b.sides[side]; if(!x)return;
+  document.getElementById("savesPop").style.display="none";
+  if(!await dialog({icon:"⏪",tone:"warn",title:`Restore ${esc(x.name)}'s saves?`,body:`${x.empty?`<b>${esc(x.name)}</b> had no saves at that point, so it goes back to having none.`:`<b>${esc(x.name)}</b> goes back to exactly how it was on ${esc(fmtT(b.time))}.`} What it has now is backed up first. Close the game before you continue.`,ok:"Back up and restore",cancel:"Cancel"}))return;
+  const r=await api("/api/saves/restore",{id,side});
+  if(r&&r.ok)toast(`${r.name}'s saves are restored.`,"ok",6000);
+  else dialog({icon:"⚠️",tone:"warn",title:"The saves weren't restored",body:esc((r&&r.error)||"Something went wrong."),ok:"OK",cancel:null});
 }
 async function savesOpen(id){
   const r=await api("/api/saves/open",{id});
@@ -844,6 +894,119 @@ async function savesOpen(id){
   document.getElementById("savesPop").style.display="none";
 }
 document.addEventListener("click",e=>{const p=document.getElementById("savesPop");if(p&&p.style.display!=="none"&&!p.contains(e.target))p.style.display="none"});
+
+// ------------------------------------------------------------------ 📊 Quality levels + 🎯 target FPS in the toolbar
+function tgtTop(){
+  const el=document.getElementById("tgtTop"); if(!el)return;
+  const cur=String((S.fps_target&&S.fps_target.target)||"off");
+  const fg=(pending.frame_generation??(S.values||{}).frame_generation)||"default", m=/^([2-6])x$/.test(fg)?+fg[0]:1;
+  const opts=[["off","Off (30 stable)"],...[30,40,50,60,72,90,120].map(n=>[String(n),n+" real"+(m>1?` (${n*m} shown)`:"")])];
+  const html=opts.map(([v,l])=>`<option value="${v}" ${cur===v?"selected":""}>${esc(l)}</option>`).join("");
+  if(el.dataset.h!==html){el.innerHTML=html;el.dataset.h=html}
+}
+// ------------------------------------------------------------------ your own DLSS mode and frame gen multiplier
+const UMN={"native":"Native (DLAA)","ultra quality":"Ultra Quality","quality":"Quality","balanced":"Balanced","performance":"Performance","ultra performance":"Ultra Performance"};
+const keptKey=k=>(S.leave_alone||[]).includes(k);
+function modeTop(){
+  const up=cur("upscaler"), nv=S.gpu.vendor==="nvidia";
+  const lab=document.getElementById("umLab"); if(!lab)return;
+  lab.textContent=up==="fsr"?"FSR":up==="xess"?"XeSS":(up==="dlss"||nv)?"DLSS":"Upscaling";
+  for(const [k,id,box] of [["upscaler_mode","umTop","umBox"],["frame_generation","fgTop","fgBox"]]){
+    const x=(S.schema||[]).find(s=>s.key===k), el=document.getElementById(id), b=document.getElementById(box);
+    b.style.display=x?"":"none"; if(!x)continue;
+    const kept=keptKey(k), v=cur(k), nm=y=>k==="upscaler_mode"?(up==="dlss"||nv||y!=="native"?UMN[y]||y:"Native"):y==="off"?"Off":y;
+    const html=`<option value="auto" ${kept?"":"selected"}>Tuner picks (${isDef(v)?"default":esc(nm(v)).replace(" (DLAA)","")})</option>`+(kept&&isDef(v)?`<option selected value="default">Default</option>`:"")
+      +x.values.filter(y=>y!=="default").map(y=>`<option value="${esc(y)}" ${kept&&y===v?"selected":""}>${esc(nm(y))}</option>`).join("");
+    if(el.dataset.h!==html){el.innerHTML=html;el.dataset.h=html}
+  }
+}
+// RTX 20/30/40 on VODKA: 3x and 4x only run with the launcher's "Unlock frame generation" switch on
+const needsUnlock=v=>IS_VODKA()&&/^[34]x$/.test(v)&&S.gpu.rtx_series&&S.gpu.rtx_series<50&&(isDef(cur("frame_generator"))||cur("frame_generator")==="dlss")&&((S.launcher.useMfgUnlocker===false&&!S.env.LARP_MFG_UNLOCKER)||(S.mfg_lock!=null&&S.mfg_lock+"x"!==v));
+// what stops it, in one sentence
+const fgBlock=v=>S.launcher.useMfgUnlocker===false&&!S.env.LARP_MFG_UNLOCKER?`Your card needs <b>Unlock frame generation</b> on in VODKA's launcher, and it's off, so VODKA runs 2x instead of ${v}.`:`MFG-Unlocker is locked to ${S.mfg_lock==="dynamic"?"its own dynamic mode":`<b>${S.mfg_lock}x</b> in its own settings`}, which overrides VODKA's ${v}. It should follow the game instead.`;
+async function unlockFg(){
+  const P=await procs(); let reopen=false;
+  if(P.game){toast("Quit the game first, then try again.","bad",6000);return false}
+  if(P[LEXE()]){ if(!await dialog({icon:"🍸",tone:"warn",title:"Close VODKA's launcher first?",body:"It has to be closed while the tuner changes its frame generation settings, or it would change them back. It opens again right after.",ok:"Close it",cancel:"Cancel"}))return false;
+    if(!await closeVodka())return false; reopen=true; }
+  const r=await api("/api/vodka/unlocker",{on:true});
+  if(!r||!r.ok){await dialog({icon:"⚠️",tone:"warn",title:"Couldn't fix it",body:esc((r&&r.error)||"Something went wrong."),ok:"OK",cancel:null});if(reopen)await openVodka();return false}
+  await reload(true); if(reopen&&!Object.keys(pending).length)await openVodka();
+  toast(Object.keys(pending).length?"Frame generation is unlocked. Now click Save.":"Frame generation is unlocked. It takes effect the next time you start the game.","ok",7000); return true;
+}
+async function modePick(k,v){
+  if(v==="auto"){await api("/api/auto/unlock",{key:k});await reload(true);toast(k==="upscaler_mode"?"The tuner can choose the upscaling mode again.":"The tuner can choose frame generation again.");return}
+  const put=(a,b)=>{if(b===saved(a))delete pending[a];else pending[a]=b}, has=a=>(S.schema||[]).find(s=>s.key===a);
+  const old=/^([2-6])x$/.test(cur("frame_generation"))?+cur("frame_generation")[0]:1;
+  put(k,v);
+  const notes=[];
+  if(has("upscaler")&&(isDef(cur("upscaler"))||cur("upscaler")==="off")&&!(k==="frame_generation"&&v==="off")){
+    const w=S.gpu.vendor==="nvidia"&&S.gpu.rtx_series?"dlss":"fsr"; if(has("upscaler").values.includes(w)){put("upscaler",w);notes.push(`${w.toUpperCase()} is switched on too, since this needs an upscaler.`)}}
+  if(k==="frame_generation"){
+    const m=/^([2-6])x$/.test(v)?+v[0]:1, fr=has("frame_rate"), nums=fr?fr.values.filter(y=>/^\d+$/.test(y)).map(Number).sort((a,b)=>a-b):[];
+    const top=nums[nums.length-1], now=/^\d+$/.test(cur("frame_rate"))?+cur("frame_rate"):0, tgt=S.fps_target&&S.fps_target.target;
+    if(S.cap_counts_fg&&m>1&&top){
+      const need=(tgt||(now?now/old:0))*m, fit=nums.find(n=>n>=need)||top;
+      if(need&&now&&fit>now){put("frame_rate",String(fit));notes.push(`The frame rate cap goes from ${now} to ${fit}, because it counts generated frames.`)}
+      const most=Math.floor(top/m);
+      if(m>2)notes.push(`${LNAME()}'s highest cap is ${top} fps on screen, so ${v} allows at most <b>${most} real fps</b>.${tgt&&tgt>most?` That's under your ${tgt} fps target.`:""}`);
+    }
+    if(m>2){
+      const g=cur("frame_generator"), s=S.gpu.rtx_series;
+      if(!IS_LMB()&&g==="fsr")notes.push("FSR frame generation only does 2x. Set the frame generator to DLSS for more.");
+      if(!IS_LMB()&&g==="xess"&&S.gpu.vendor!=="intel")notes.push("XeSS frame generation only does 2x on this card.");
+      if(IS_VODKA()&&s&&s<50&&(isDef(g)||g==="dlss")){
+        if(needsUnlock(v))notes.push(fgBlock(v));
+        if(cur("neural_rendering")==="on")notes.push(`DLSS 5 Neural Rendering pauses at ${v} on this card. VODKA does that to avoid a graphics card hang.`);
+      }
+      if(IS_LMB()&&s===40){
+        if(cur("latency_mode")==="frame_warp")notes.push(`Frame Warp has to be off for ${v} on RTX 40 cards. Set Latency mode to Reflex Boost instead.`);
+        if(cur("mfg_unlocker")==="off")notes.push(`MFG Unlocker has to be on Auto for ${v} on RTX 40 cards, and it's off.`);
+      }
+    }
+  }
+  await api("/api/never",{keys:[k]}); await reload(true); TGT=null; tgtRefresh(true); render();
+  const name=k==="upscaler_mode"?(UMN[v]||v):v==="off"?"Frame generation off":v+" frame generation";
+  if(k==="frame_generation"&&needsUnlock(v)){
+    if(await dialog({icon:"⚠️",tone:"warn",title:`${esc(v)} needs one more change`,body:`<ul>${notes.map(n=>`<li>${n}</li>`).join("")}</ul>The tuner can fix that for you.`,ok:"Fix it",cancel:"Not now"}))await unlockFg();
+  }else if(notes.length)dialog({icon:"ℹ️",tone:"ok",title:`${esc(name)} picked`,body:`<ul>${notes.map(n=>`<li>${n}</li>`).join("")}</ul>${Object.keys(pending).length?"Click <b>Save</b> to apply it.":""}`,ok:"OK",cancel:null});
+  else toast(`${name} picked. The tuner will leave it alone. ${Object.keys(pending).length?"Click Save to apply it.":""}`,"ok",5000);
+}
+const QNAME={low:"Low",medium:"Medium",high:"High",ultra:"Ultra"};
+async function qualMenu(ev){
+  ev.stopPropagation();
+  const pop=document.getElementById("qualPop");
+  if(pop.style.display!=="none"){pop.style.display="none";return}
+  pop.innerHTML='<div class="spsub" style="padding:8px">Working it out…</div>'; pop.style.display="block";
+  const P=await api("/api/quality",{values:pending})||{tiers:[]};
+  const tgt=P.target;
+  const R=P.last;
+  pop.innerHTML=(R?`<div class="spsub" style="padding:6px 8px 0;word-break:normal">Last pick (${QNAME[R.tier]||""}): estimated ${R.lo}–${R.hi}, you got <b>${R.got}</b> real fps.</div>`:"")+`<div class="spsub" style="padding:6px 8px;word-break:normal">${tgt?`Fitted to your <b>${tgt} real fps</b> target.`:"No target FPS set: each level goes as high as your hardware allows."} Nothing is saved until you review and click <b>Save</b>.</div>`+
+    P.tiers.map(t=>`<div class="sprow" style="cursor:pointer" onclick="qualPick('${t.tier}')"><div style="flex:1">
+      <div class="spnm">${QNAME[t.tier]}</div>
+      <div class="spsub" style="word-break:normal">${t.error?esc(t.error):`${t.est_fps?`<b style="color:${t.reachable?"var(--ok)":"var(--acc)"}">${t.est_lo}–${t.est_hi} real fps</b>${t.reachable?"":" · target out of reach"} · `:""}${t.count?`${t.count} change${t.count===1?"":"s"}`:"already there"}${t.lowered?` · ${t.lowered} lowered for the target`:""}`}</div></div>
+      <span class="btn small">Preview</span></div>`).join("")+
+    `<div class="spsub" style="padding:8px 8px 4px;border-top:1px solid var(--line);margin-top:4px;word-break:normal">Estimates come from your own sessions and get closer with each one, most of all after you change upscaling or DLSS 5. Frame generation, DLSS 5 and other look-only settings stay as you set them, and so does the DLSS mode if you picked one.</div>${(P.sessions||[]).length?`<details style="padding:4px 8px 6px"><summary class="spsub" style="cursor:pointer">Sessions used for the estimate (untick to ignore one)</summary>${P.sessions.map(x=>`<label class="spsub" style="display:flex;gap:6px;align-items:center;margin-top:5px"><input type="checkbox" ${x.ignored||x.capped?"":"checked"} ${x.capped?"disabled":""} onchange="qualIgnore(${x.id})">${esc(fmtT(x.start))} · ${x.fps} real fps${x.capped?" · at the frame rate cap, not used":""}</label>`).join("")}</details>`:""}`;
+}
+async function qualIgnore(id){await api("/api/quality/ignore",{id});const p=document.getElementById("qualPop");p.style.display="none";qualMenu({stopPropagation(){}})}
+async function qualPick(tier){
+  document.getElementById("qualPop").style.display="none";
+  const P=await api("/api/quality",{tier,values:pending});
+  if(!P||!P.ok){toast((P&&P.error)||"Couldn't work it out","bad");return}
+  const lab=k=>((S.schema||[]).find(s=>s.key===k)||{}).label||k;
+  const keys=Object.keys(P.changes);
+  if(!keys.length){dialog({icon:"✅",tone:"ok",title:`Already at ${QNAME[tier]}`,body:"Your settings already match this level.",ok:"OK",cancel:null});return}
+  const list=keys.map(k=>{const c=P.changes[k];return `${lab(k)}: ${c.frm} → ${c.to}${c.why&&c.why!==tier+" level"?"  ("+c.why+")":""}`});
+  const yes=await dialog({icon:"📊",tone:"ok",title:`${QNAME[tier]} quality: ${keys.length} change${keys.length===1?"":"s"}`,
+    body:`${P.est_fps?`Estimated <b>${P.est_lo}–${P.est_hi} real fps</b> (newest session ${P.base_fps})${P.target?`, target ${P.target}`:""}.`:""}<ul>${P.notes.map(n=>`<li>${esc(n)}</li>`).join("")}</ul>They load as unsaved changes. Nothing is written until you click <b>Save</b>, and your file is backed up when you do.`,
+    list, ok:"Load these changes", cancel:"Cancel"});
+  if(!yes)return;
+  for(const k of keys){const v=P.changes[k].to; if(v===saved(k))delete pending[k]; else pending[k]=v}
+  if(P.est_fps)api("/api/quality/picked",{tier,est_lo:P.est_lo,est_hi:P.est_hi,values:{...S.values,...pending}});
+  onlyChanged=true; go("tune");
+  toast(`${QNAME[tier]}: ${keys.length} settings loaded as unsaved changes. Review, then Save.`,"ok",6000);
+}
+document.addEventListener("click",e=>{const p=document.getElementById("qualPop");if(p&&p.style.display!=="none"&&!p.contains(e.target))p.style.display="none"});
 function launcher(){
   const L=S.launcher, rows=Object.entries(L).map(([k,v])=>`<tr><td class="mono">${esc(k)}</td><td class="mono">${esc(JSON.stringify(v))}</td></tr>`).join("");
   const env=Object.entries(S.env).map(([k,v])=>`<tr><td class="mono">${esc(k)}</td><td class="mono">${esc(v)}</td></tr>`).join("");
@@ -886,7 +1049,7 @@ async function makeShortcut(){
     body:`The sandwich icon is now ${[(r.desktop?"on your <b>desktop</b>":""),(r.start?"in the <b>Start menu</b> (search \"Sammich\")":"")].filter(Boolean).join(" and ")}. It may be hidden behind this window.<ul><li><b>Pin it to the taskbar:</b> right-click the desktop icon → <b>Show more options</b> → <b>Pin to taskbar</b>. Windows only lets you do that yourself.</li><li>Clicking it while the tuner is already open just brings up its window.</li></ul>`,ok:"Got it",cancel:null});
 }
 function render(){
-  chips();navbar();
+  chips();navbar();tgtTop();modeTop();
   const m=$("#main"), y=window.scrollY;
   m.innerHTML=view==="tune"?tune():view==="live"?liveView():view==="nvidia"?nvidiaView():view==="driver"?driverView():view==="stable"?stableView():view==="problems"?problems():view==="logs"?logs():view==="launcher"?launcher():backups();
   window.scrollTo(0,y);
@@ -1392,7 +1555,8 @@ const FEATURES=[
  {v:"2.29.0",sel:"#tab_tune",t:"🎯 Frame rate target",p:"Pick the real fps you want under the categories on the Tune tab. Auto then aims for it instead of the 30 fps stable line, sets the frame rate cap it needs, and the card lists what would help most, including Neural Rendering and native resolution, which Auto leaves to you. Click a suggestion to apply it."},
  {v:"2.30.0",sel:"#runnerSel",t:"Larp More Better",p:"The tuner now supports Larp More Better. Pick it at the top of the window. Its settings come from <b>lmb.toml</b>, the same file its launcher and F10 menu use, and the tuner keeps a history of its sessions, which LMB itself doesn't. Its logs don't include video memory or stutter details, so Auto goes by frame rate and crashes there."},
  {v:"2.31.0",sel:"#tab_launcher",t:"DLSS 5 for Larp More Better",p:"Larp More Better doesn't include the DLSS 5 Neural Rendering file. On RTX 50 cards, the <b>Launcher options</b> tab can install NVIDIA's signed file, copied from VODKA or downloaded from the same source, and checked before it goes in."},
- {v:"2.33.0",sel:"#savesBtn",t:"Find your saves",p:"<b>💾 Saves</b> lists where each runner keeps your game progress, when you last saved, and opens the folder. To move progress, copy both <span class=\"mono\">saves</span> and <span class=\"mono\">storage</span>."},
+ {v:"2.33.0",sel:"#savesBtn",t:"Find your saves",p:"<b>💾 Saves</b> lists where each runner keeps your game progress, when you last saved, and opens the folder. It can also copy your progress to another launcher, with both sides backed up first."},
+ {v:"2.34.0",sel:"#qualBtn",t:"Quality levels and target FPS",p:"<b>📊 Quality</b> sets everything to Low, Medium, High or Ultra, held to what your PC and past sessions can run and fitted to your <b>🎯 Target FPS</b> (real frames, before frame generation). Each level shows an estimated frame rate, and the changes load as unsaved so you can review them first."},
 ];
 const TAB_TOURS={
  tune:[
@@ -1569,6 +1733,15 @@ const CHANGES=[
  {v:"2.17.0",k:"Added",t:"Radeon tips in the Troubleshooter for car windows (RX 6000) and crashes"},
  {v:"2.17.0",k:"Changed",t:"The NVIDIA tab only shows on NVIDIA cards"},
  {v:"2.17.0",k:"Changed",t:"Ready for VODKA 0.7.3"},
+ {v:"2.37.2",k:"Fixed",t:"VODKA: 3x and 4x could still run as 2x, because MFG-Unlocker keeps its own multiplier and it wins over VODKA's. The tuner now spots that and sets it to follow the game"},
+ {v:"2.37.1",k:"Fixed",t:"VODKA: picking 3x or 4x frame gen on RTX 20, 30 and 40 cards now offers to turn on Unlock frame generation for you, and a banner shows when it's off and VODKA is really running 2x. Estimates also go by the multiplier that really ran"},
+ {v:"2.37.0",k:"Added",t:"Pick your own DLSS mode and frame gen multiplier next to Target FPS. Quality levels, Auto and the target work around your pick, and you're told what a multiplier needs and the most real fps it allows. Tuner picks hands it back"},
+ {v:"2.36.0",k:"Added",t:"💾 Saves can copy your progress from one launcher to another. Both sides are backed up and checked first, slots only the other launcher has are kept, and you can undo it from the same menu"},
+ {v:"2.36.0",k:"Fixed",t:"Larp More Better and LarpCity: quality levels, target FPS and Auto can now read the settings, full length and Reflex timing of your sessions, so frame rate estimates work there too"},
+ {v:"2.35.1",k:"Fixed",t:"Quality levels: the level you pick now comes first. A target FPS can take a setting one step down at most (Ultra to High, never to Low). If that isn't enough, nothing is lowered and it tells you what would get you there"},
+ {v:"2.35.0",k:"Fixed",t:"Quality levels: the frame rate estimate was far too high. It guessed CPU or graphics card from a few stutters; it now reads Reflex's own numbers, learns from all your sessions, shows a range, and says so when your target is out of reach and what would get you closer. You can untick sessions it shouldn't use"},
+ {v:"2.35.0",k:"Changed",t:"Auto preset and the frame rate target use the same CPU or graphics card reading"},
+ {v:"2.34.0",k:"Added",t:"📊 Quality levels (Low, Medium, High, Ultra) next to Auto preset: every graphics setting as high as that level, held to what your hardware and past sessions allow, and fitted to your target FPS, with an estimated frame rate for each. And a 🎯 Target FPS dropdown right in the toolbar (real fps, before frame generation)"},
  {v:"2.33.0",k:"Added",t:"💾 Saves button (top right): a list of every runner's save folder (VODKA, Larp More Better, LarpCity) with when you last saved, and an Open button for each"},
  {v:"2.32.1",k:"Added",t:"VODKA 0.9.1: Raw reflections (sharper reflections cleaned by Ray Reconstruction), with a warning when Ray Reconstruction is off. Auto leaves it to you"},
  {v:"2.32.0",k:"Added",t:"VODKA 0.9.0 settings: Smooth frame pacing, eight DLSS 5 controls (style, strength, detail, local tone, skin detail, auto mask, preset, passes), Texture sharpness, 16x anisotropic filtering, Full-detail reflections and the Colour filter. Auto leaves the look-only ones to you; the frame rate target can suggest dropping extra DLSS 5 passes or full-detail reflections"},
@@ -2470,7 +2643,7 @@ def hitch_kind(x):
     return "gpu"                              # gpu_wait / present / frame_wait / reflex / dlssfg
 
 def parse_settings_line(line):
-    m = re.search(r"settings\s+(.+?settings\.ini): (\d+) of (\d+) options set: (.*?)(?:; fixed by the environment: (.*))?$", line)
+    m = re.search(r"settings\s+(.+?(?:settings\.ini|\.toml)): (\d+) of (\d+) options set: (.*?)(?:; fixed by the environment: (.*))?$", line)
     if not m:
         return None
     vals = {}
@@ -2523,9 +2696,20 @@ def parse_launcher_log(text):
         lf = re.search(r"larp_gpu::host: ([\d.]+) fps, [\d.]+ ms/frame", line)
         if lf and ts:
             cur["fps"].append((ts, float(lf.group(1))))
+            dr = re.search(r"(\d+) draws/frame", line)
+            if dr:
+                cur.setdefault("steady", []).append([ts, float(lf.group(1)), int(dr.group(1)), None])
             bz = re.search(r"the card about (\d+)% busy", line)
             if bz:
                 cur.setdefault("busy", []).append((ts, int(bz.group(1))))
+        rs = re.search(r"Reflex(?: since the last line)?: (\d+) sleeps before a game tick(?: since the last line)?, ([\d.]+) ms on average", line)
+        if rs and ts:
+            cur["_sleep"] = (ts, float(rs.group(2)))
+            q = cur.get("steady")            # Larp More Better logs it right after the frame rate line, VODKA before
+            if q and q[-1][3] is None and 0 <= ts - q[-1][0] < 2:
+                q[-1][3] = cur["_sleep"][1]
+        if lf and ts and cur.get("steady") and cur.get("_sleep") and ts - cur["_sleep"][0] < 2:
+            cur["steady"][-1][3] = cur["_sleep"][1]
         lv = re.search(r"the card's own in use (\d+)[^,]*, its budget (\d+)", line)
         if lv and ts:
             cur["vram"].append((ts, int(lv.group(1)), int(lv.group(2))))
@@ -2558,6 +2742,17 @@ def parse_launcher_log(text):
             d = {k: float(v) for k, v in re.findall(r"(\w+)=([\d.]+)", hm.group(1))}
             d["ts"] = ts
             cur["hitches"].append(d)
+        # the multiplier that really runs: a runner falls back to 2x when the card can't do more
+        fe = re.search(r"DLSS frame generation: on, (\d+) generated to each frame", line)
+        if fe:
+            cur["_fg"] = int(fe.group(1)) + 1
+        # asked and "on" isn't shown: MFG-Unlocker can hold it at its own multiplier
+        fe = re.search(r"DLSS frame generation: running .*\bpresented_each=([2-6])\b", line)     # real frame included; 1 = paused
+        if fe:
+            cur["_fg"] = int(fe.group(1))
+        fe = re.search(r"slfg: fg_state .*\beff_mult=(\d+) .*status=ok", line)
+        if fe:
+            cur["_fg"] = int(fe.group(1))
         fm = re.search(r'DLSS frame generation: paused.*?reason="?(\w+)', line)
         if fm:
             cur["fg_paused"][fm.group(1)] = cur["fg_paused"].get(fm.group(1), 0) + 1
@@ -2569,6 +2764,10 @@ def parse_launcher_log(text):
             cur["warns"] += 1
     out = []
     for r in runs:
+        eff, sv = r.pop("_fg", None), (r.get("settings") or {}).get("values") or {}
+        ask = re.fullmatch(r"([2-6])x", str(sv.get("frame_generation", "")))
+        if eff and eff >= 2 and ask and int(ask.group(1)) != eff:
+            r["fg_asked"], sv["frame_generation"] = ask.group(0), f"{eff}x"
         h = r.pop("hitches")
         dur = (r["end"] - r["start"]) if r["start"] and r["end"] else None
         r["duration_s"] = dur
@@ -2590,6 +2789,14 @@ def parse_launcher_log(text):
         r["fps_low"] = fps[max(0, len(fps) // 10 - 1)] if len(fps) >= 10 else (fps[0] if fps else None)
         bz = sorted(b for t, b in r.pop("busy", []) if t >= warm)
         r["gpu_busy_median"] = bz[len(bz) // 2] if bz else None
+        # steady gameplay only: menus and loading draw next to nothing, and the first readings in the world are warm-up
+        r.pop("_sleep", None)
+        sm = [x for x in r.pop("steady", []) if x[2] >= 1500][3:]
+        r["steady_s"] = 5 * len(sm)
+        r["steady_fps"] = statistics.median(x[1] for x in sm) if len(sm) >= 5 else None
+        slp = [x[3] for x in sm if x[3] is not None]
+        # how long Reflex held each frame back: time the CPU had to spare because the graphics card was still busy
+        r["reflex_sleep_ms"] = statistics.median(slp) if len(slp) >= 5 else None
         r["hitch_logging"] = r["kind"] != "Play" or "larp.exe" not in (r.get("exe") or "")
         sc = r.pop("stream_ctr", {})
         span = {k: hi - lo for k, (lo, hi) in sc.items()}
@@ -3096,7 +3303,7 @@ def _save_info(title_dir):
     """Where a runner's saves live (the title folder holding saves\\ and storage\\), and when they last changed."""
     saves, storage = os.path.join(title_dir, "saves"), os.path.join(title_dir, "storage")
     newest, files = 0, 0
-    for base in (saves, storage):
+    for base in (saves,):
         for dp, _dn, fn in os.walk(base):
             for f in fn:
                 files += 1
@@ -3117,21 +3324,296 @@ def save_locations():
         if r["kind"] == "vodka":
             cfg = read_launcher_config()[1]
             dd = (cfg.get("paths") or {}).get("dataDir")
-            if dd:
-                dirs.append(os.path.join(dd, TITLE_ID))
-            dirs += [os.path.join(launcher_dir(), "data", TITLE_ID), os.path.join(LOCAL, "larp", "data", TITLE_ID)]
+            dirs += [os.path.join(dd, TITLE_ID)] if dd else [os.path.join(launcher_dir(), "data", TITLE_ID), os.path.join(LOCAL, "larp", "data", TITLE_ID)]
         else:
             dirs.append(os.path.join(r["root"], "data", TITLE_ID))
             if r["kind"] == "larp":
                 dirs.append(os.path.join(LOCAL, "larp", "data", TITLE_ID))
-        pick = next((d for d in dirs if os.path.isdir(os.path.join(d, "saves"))), dirs[0] if dirs else None)
+        pick = next((d for d in dirs if any(os.path.isdir(os.path.join(d, n)) for n in ("saves", ".sammich-old-saves"))),
+                    dirs[0] if dirs else None)
         if not pick:
             continue
+        if not _SAVE_LOCK.locked():
+            try:
+                _recover_saves(pick)
+            except OSError:
+                pass
         info = _save_info(pick)
         info.update(id=r["id"], kind=r["kind"], name=r["name"], version=r.get("version"),
                     exists=os.path.isdir(pick))
         out.append(info)
     return out
+
+# ---------------------------------------------------------------- moving saves between runners
+# A save is saves\<user>\<game>\<slot>\v<N>\ (manifest + numbered files); every runner here uses that layout. The game
+# also keeps its options and photos in storage\. The giving side is only ever read. Both sides are backed up and the
+# backups checked before anything changes; the new files are built and checked next to the old ones, then swapped in
+# with renames, and put back if any step fails.
+SAVE_DIRS = ("saves", "storage")
+_SAVE_LOCK = threading.Lock()
+
+class SaveError(Exception):
+    pass
+
+def save_backup_root():
+    return os.path.join(TUNER_DIR, "save-backups")
+
+def _is_link(p):
+    try:
+        q = os.lstat(p)
+    except OSError:
+        return False
+    return os.path.islink(p) or bool(getattr(q, "st_file_attributes", 0) & 0x400)      # junctions too
+
+def _tree(base):
+    """{relative path: (size, sha256)} of every file; refuses links, which could point anywhere."""
+    out = {}
+    if not os.path.isdir(base):
+        return out
+    if _is_link(base):
+        raise SaveError(f"{base} is a link to another folder, so it was left alone.")
+    def fail(e):
+        raise SaveError(f"Couldn't read {e.filename}: {e.strerror}")
+    for dp, dn, fn in os.walk(base, onerror=fail):
+        for n in dn + fn:
+            if _is_link(os.path.join(dp, n)):
+                raise SaveError(f"{os.path.join(dp, n)} is a link, so nothing was copied.")
+        for n in fn:
+            p = os.path.join(dp, n)
+            out[os.path.relpath(p, base)] = (os.path.getsize(p), _sha256_file(p))
+    return out
+
+def _copy_checked(src, dst):
+    """Copy a folder and prove every file arrived identical, and that the original didn't change meanwhile."""
+    before = _tree(src)
+    os.makedirs(dst, exist_ok=True)
+    for dp, dn, _fn in os.walk(src):
+        for n in dn:
+            os.makedirs(os.path.join(dst, os.path.relpath(os.path.join(dp, n), src)), exist_ok=True)
+    for rel in before:
+        os.makedirs(os.path.dirname(os.path.join(dst, rel)), exist_ok=True)
+        shutil.copy2(os.path.join(src, rel), os.path.join(dst, rel))
+        os.chmod(os.path.join(dst, rel), 0o666)
+    if _tree(src) != before:
+        raise SaveError("The saves changed while they were being copied. Close the game and try again.")
+    got = _tree(dst)
+    if any(got.get(k) != v for k, v in before.items()):
+        raise SaveError("A copied file didn't match the original.")
+    return before
+
+def _slots(saves):
+    """{(user, game, container): newest version folder or None} for a saves folder."""
+    out = {}
+    for d in glob.glob(os.path.join(glob.escape(saves), "*", "*", "*")):
+        if not os.path.isdir(d):
+            continue
+        vs = [v for v in os.listdir(d) if re.fullmatch(r"v\d+", v)]
+        best = max(vs, key=lambda v: int(v[1:])) if vs else None
+        out[tuple(os.path.relpath(d, saves).split(os.sep))] = os.path.join(d, best) if best else None
+    return out
+
+def _is_story(slot):
+    return slot[2].upper().startswith("SARC")
+
+def check_saves(saves):
+    """The story slots in a saves folder, after checking that each one's newest version is whole."""
+    good = {}
+    for slot, ver in _slots(saves).items():
+        name = slot[2].split("~")[0]
+        if ver is None:
+            if _is_story(slot) and "~" in slot[2]:
+                raise SaveError(f"Save slot {name} has no saved version in it, so it may be damaged. Nothing was copied.")
+            continue
+        man = os.path.join(ver, "manifest")
+        data = os.path.join(ver, "0")
+        if not (os.path.isfile(man) and os.path.getsize(man) > 0 and os.path.isfile(data) and os.path.getsize(data) > 0):
+            raise SaveError(f"Save slot {name} is incomplete, so it may be damaged. Nothing was copied.")
+        if _is_story(slot):
+            good[slot] = os.path.getmtime(data)
+    return good
+
+def games_closed():
+    if not IS_WIN:
+        return
+    out = run_quiet(["tasklist", "/FO", "CSV", "/NH"]).lower()
+    if '"' not in out:
+        raise SaveError("Couldn't check whether the game is running, so nothing was changed.")
+    for exe in ("vodka.exe", "larp.exe", "larp-znver5.exe"):
+        if f'"{exe}"' in out:
+            raise SaveError(f"The game is running ({exe}). Save, close it, then try again.")
+
+def _recover_saves(title_dir):
+    """If the PC died between the two renames of a swap, the old folder is still there: put it back."""
+    for d in SAVE_DIRS:
+        old = os.path.join(title_dir, f".sammich-old-{d}")
+        if os.path.isdir(old) and not os.path.exists(os.path.join(title_dir, d)):
+            os.rename(old, os.path.join(title_dir, d))
+
+def _loc(rid):
+    x = next((x for x in save_locations() if x["id"] == rid), None)
+    if not x:
+        raise SaveError("That runner isn't there any more. Reopen the Saves menu.")
+    return x
+
+def _apart(a, b):
+    a, b = (os.path.normcase(os.path.realpath(x)) for x in (a, b))
+    if a == b or a.startswith(b + os.sep) or b.startswith(a + os.sep):
+        raise SaveError("Both runners use the same save folder, so there's nothing to move.")
+
+def _backup_sides(sides, why):
+    """Checked copies of each side in the tuner's own folder: they survive runner updates and deleted runner folders."""
+    stamp = time.strftime("%Y%m%d-%H%M%S")
+    root, n = os.path.join(save_backup_root(), stamp), 1
+    while os.path.exists(root):
+        n += 1
+        root = os.path.join(save_backup_root(), f"{stamp}-{n}")
+    need = sum(v[0] for x in sides.values() for d in SAVE_DIRS for v in _tree(os.path.join(x["folder"], d)).values())
+    os.makedirs(root)
+    if shutil.disk_usage(root).free < need * 2 + 200_000_000:
+        os.rmdir(root)
+        raise SaveError("There isn't enough free disk space for the backups, so nothing was changed.")
+    info = dict(time=time.time(), why=why, sides={})
+    for side, x in sides.items():
+        had = [d for d in SAVE_DIRS if os.path.isdir(os.path.join(x["folder"], d))]
+        try:
+            for d in had:
+                _copy_checked(os.path.join(x["folder"], d), os.path.join(root, side, d))
+        except Exception:
+            shutil.rmtree(root, ignore_errors=True)      # nothing has been touched yet: leave no half backup
+            raise
+        info["sides"][side] = dict(id=x["id"], name=x["name"], folder=x["folder"], had=had)
+    save_json(os.path.join(root, "info.json"), info)
+    return root
+
+def _swap_in(title_dir, staged):
+    """Rename checked folders into place; on any trouble the old ones go straight back."""
+    done = []
+    try:
+        for d, new in staged.items():
+            live, old = os.path.join(title_dir, d), os.path.join(title_dir, f".sammich-old-{d}")
+            if os.path.isdir(old):
+                shutil.rmtree(old)
+            want = _tree(new) if new else {}
+            had = os.path.isdir(live)
+            if had:
+                os.rename(live, old)
+            done.append((live, old, had))
+            if new:
+                os.rename(new, live)
+                if _tree(live) != want:
+                    raise SaveError("The swapped-in files didn't match.")
+    except Exception as e:
+        stuck = []
+        for live, old, had in reversed(done):
+            try:
+                if had and os.path.isdir(old):
+                    if os.path.isdir(live):
+                        shutil.rmtree(live)
+                    os.rename(old, live)
+                elif not had and os.path.isdir(live):
+                    shutil.rmtree(live)
+            except OSError:
+                stuck.append(live)
+        if stuck:
+            raise SaveError(f"Copying failed ({e}) and {', '.join(stuck)} couldn't be put back. Your old saves are safe in "
+                            "the backup: use Restore in the Saves menu.")
+        raise SaveError(f"Copying failed, and your old saves were put back. ({e})")
+    for _live, old, _had in done:
+        shutil.rmtree(old, ignore_errors=True)          # the checked backup has these
+
+def _staging(title_dir):
+    os.makedirs(title_dir, exist_ok=True)
+    st_ = os.path.join(title_dir, ".sammich-new")
+    if os.path.isdir(st_):
+        shutil.rmtree(st_)
+    os.makedirs(st_)
+    return st_
+
+def saves_preview(src_id, dst_id):
+    a, b = _loc(src_id), _loc(dst_id)
+    _apart(a["folder"], b["folder"])
+    mine = check_saves(os.path.join(a["folder"], "saves"))
+    if not mine:
+        raise SaveError(f"{a['name']} has no story saves to copy.")
+    theirs = {k: os.path.getmtime(os.path.join(v, "0")) for k, v in _slots(os.path.join(b["folder"], "saves")).items()
+              if v and _is_story(k) and os.path.isfile(os.path.join(v, "0"))}
+    na, nb = max(mine.values()), max(theirs.values(), default=None)
+    return dict(ok=True, src=a["name"], dst=b["name"], slots=len(mine), newest=na, dst_newest=nb,
+                replaced=len(set(mine) & set(theirs)), kept=len(set(theirs) - set(mine)),
+                older=bool(nb and nb > na + 1))
+
+def saves_migrate(src_id, dst_id):
+    with _SAVE_LOCK:
+        games_closed()
+        saves_preview(src_id, dst_id)
+        a, b = _loc(src_id), _loc(dst_id)
+        backup = _backup_sides({"from": a, "to": b}, f"{a['name']} → {b['name']}")
+        st_ = _staging(b["folder"])
+        try:
+            staged = {}
+            src = os.path.join(a["folder"], "saves")
+            new = os.path.join(st_, "saves")
+            _copy_checked(src, new)
+            # slots only the receiving side has stay (never mixing versions inside one slot)
+            have = _slots(new)
+            for slot in _slots(os.path.join(b["folder"], "saves")):
+                if _is_story(slot) and slot not in have:
+                    _copy_checked(os.path.join(b["folder"], "saves", *slot), os.path.join(new, *slot))
+            check_saves(new)
+            staged["saves"] = new
+            if os.path.isdir(os.path.join(a["folder"], "storage")):
+                new = os.path.join(st_, "storage")
+                if os.path.isdir(os.path.join(b["folder"], "storage")):
+                    _copy_checked(os.path.join(b["folder"], "storage"), new)        # keeps its own photos
+                _copy_checked(os.path.join(a["folder"], "storage"), new)
+                staged["storage"] = new
+            games_closed()
+            _swap_in(b["folder"], staged)
+        finally:
+            shutil.rmtree(st_, ignore_errors=True)
+        n = len(check_saves(os.path.join(b["folder"], "saves")))
+        return dict(ok=True, src=a["name"], dst=b["name"], slots=n, backup=os.path.basename(backup))
+
+def save_backups():
+    out = []
+    for p in sorted(glob.glob(os.path.join(glob.escape(save_backup_root()), "*", "info.json")), reverse=True):
+        i = load_json(p, {})
+        if i.get("sides"):
+            out.append(dict(id=os.path.basename(os.path.dirname(p)), time=i.get("time"), why=i.get("why"),
+                            sides={k: dict(name=v.get("name"), empty="saves" not in (v.get("had") or []))
+                                   for k, v in i["sides"].items()}))
+    return out
+
+def saves_restore(bid, side):
+    """Put one side back exactly as it was in a backup. What's there now is backed up first."""
+    if side not in ("from", "to") or not re.fullmatch(r"[\d-]+", str(bid or "")):
+        raise SaveError("That backup wasn't found.")
+    with _SAVE_LOCK:
+        games_closed()
+        root = os.path.join(save_backup_root(), bid)
+        i = (load_json(os.path.join(root, "info.json"), {}).get("sides") or {}).get(side)
+        if not i:
+            raise SaveError("That backup wasn't found.")
+        x = _loc(i["id"])
+        if os.path.normcase(x["folder"]) != os.path.normcase(i["folder"]):
+            raise SaveError(f"{i['name']}'s save folder has moved since this backup, so nothing was changed. "
+                            "The backup folder still has the files.")
+        if "saves" in i["had"]:
+            check_saves(os.path.join(root, side, "saves"))
+        _backup_sides({"to": x}, f"Before restoring {x['name']}")
+        st_ = _staging(x["folder"])
+        try:
+            staged = {}
+            for d in SAVE_DIRS:
+                staged[d] = None
+                if d in i["had"]:
+                    staged[d] = os.path.join(st_, d)
+                    _copy_checked(os.path.join(root, side, d), staged[d])
+            games_closed()
+            _swap_in(x["folder"], staged)
+        finally:
+            shutil.rmtree(st_, ignore_errors=True)
+        return dict(ok=True, name=x["name"])
 
 def runner_id(kind, root):
     if kind == "vodka":
@@ -3231,6 +3713,25 @@ def categorize(key):
             return cat
     return "Other"
 
+_LARP_NOISE = (b"rrraw", b"larp_hle::modules::bink", b"water_order")
+_LARP_CACHE = {}
+
+def larp_log_text(path, max_bytes=200_000_000):
+    """A LarpCity / Larp More Better log without its per-frame debug lines (90% of an hour's log), read from the
+    start so a long session keeps its beginning."""
+    out, seen = [], 0
+    try:
+        with open(path, "rb") as f:
+            for line in f:
+                seen += len(line)
+                if seen > max_bytes:
+                    break
+                if not any(n in line for n in _LARP_NOISE):
+                    out.append(line)
+    except OSError:
+        return ""
+    return b"".join(out).decode("utf-8", "replace")
+
 def larp_parse_session(out_text, err_text, finished):
     """LarpCity writes stdout to logs\\play.log and stderr to play.log.err (folded into play.log when the game
     closes). Shape it like a launcher.log session so the same analysis runs on it."""
@@ -3239,8 +3740,36 @@ def larp_parse_session(out_text, err_text, finished):
     runs = parse_launcher_log(text)
     run = runs[0] if runs else None
     if run and run.get("settings"):
+        vals = run["settings"]["values"]
         for k, e in (run["settings"].get("env") or {}).items():
-            run["settings"]["values"][k] = e["value"]   # e.g. frame_rate from options.ini via LARP_FRAME_RATE
+            vals[k] = e["value"]   # e.g. frame_rate from options.ini via LARP_FRAME_RATE
+        if (run["settings"].get("path") or "").lower().endswith(".toml"):      # Larp More Better's own names
+            if vals.get("upscaler") == "dlss-rr":
+                vals.update(upscaler="dlss", ray_reconstruction="on")
+            elif "upscaler" in vals:
+                vals.setdefault("ray_reconstruction", "off")
+            if "tree_tessellation_enabled" in vals:
+                vals["tree_tessellation"] = vals.pop("tree_tessellation_enabled")
+            m = re.search(r"DLSS 5 NR: \S+ -> (\S+)", body)
+            if m:                      # what really ran: LMB turns it off itself when the file is missing
+                vals["neural_rendering"] = "off" if m.group(1) == "off" else "on"
+    return run
+
+def _larp_parse_files(out_p, err_p, finished):
+    """Parsed once per version of the files: the page asks often and these logs run to tens of MB."""
+    sig = []
+    for p in (out_p, err_p):
+        try:
+            q = os.stat(p)
+            sig.append((q.st_size, q.st_mtime_ns))
+        except OSError:
+            sig.append(None)
+    key = (out_p, finished)
+    hit = _LARP_CACHE.get(key)
+    if hit and hit[0] == sig:
+        return json.loads(hit[1])
+    run = larp_parse_session(larp_log_text(out_p), larp_log_text(err_p), finished)
+    _LARP_CACHE[key] = (sig, json.dumps(run))
     return run
 
 def larp_sessions(r, game_running):
@@ -3249,22 +3778,32 @@ def larp_sessions(r, game_running):
     out_p, err_p = os.path.join(logs, "play.log"), os.path.join(logs, "play.log.err")
     arch_p = rfile("sessions.json", r)
     arch = load_json(arch_p, [])
-    current = None
+    current, changed = None, False
+    def keep(run, abrupt):
+        nonlocal arch, changed
+        if not run or not run.get("start"):
+            return
+        # the same session, maybe archived by an older tuner that couldn't read its settings or its beginning
+        same = [a for a in arch if int(a.get("start") or 0) == int(run["start"])
+                or (a.get("end") and run.get("end") and abs(a["end"] - run["end"]) < 5)]
+        if same and all(a.get("settings") or not run.get("settings") for a in same):
+            return
+        if abrupt:
+            run["abrupt"] = True   # the launch window was closed before it tidied up; not a crash by itself
+        arch = [a for a in arch if a not in same] + [run]
+        changed = True
+    if os.path.isfile(out_p + ".prev"):                  # Larp More Better also keeps the session before
+        keep(_larp_parse_files(out_p + ".prev", err_p + ".prev", True), os.path.isfile(err_p + ".prev"))
     if os.path.isfile(out_p):
         has_err = os.path.isfile(err_p)
         stale = has_err and time.time() - os.path.getmtime(err_p) > 90
-        out_t = read_tail(out_p, 6_000_000) or ""
-        err_t = read_tail(err_p, 12_000_000) if has_err else ""
         if has_err and game_running and not stale:
-            current = larp_parse_session(out_t, err_t, False)          # being played right now
+            current = _larp_parse_files(out_p, err_p, False)          # being played right now
         else:
-            run = larp_parse_session(out_t, err_t, True)
-            if run and run.get("start") and all(int(a.get("start") or 0) != int(run["start"]) for a in arch):
-                if has_err:
-                    run["abrupt"] = True   # the launch window was closed before it tidied up; not a crash by itself
-                arch.append(run)
-                arch.sort(key=lambda x: x.get("start") or 0)
-                save_json(arch_p, arch[-100:])
+            keep(_larp_parse_files(out_p, err_p, True), has_err)
+    if changed:
+        arch.sort(key=lambda x: x.get("start") or 0)
+        save_json(arch_p, arch[-100:])
     runs = list(arch[-40:])
     if current:
         runs.append(current)
@@ -3460,7 +3999,7 @@ class Tuner:
                 lmb_nr = nr_status(r, gpu_info(vdir, hint))
             except Exception:
                 lmb_nr = None
-        return dict(compat=compat, vram_fit=vfit, vram_model_version=vmodel_ver, fps_target=tgt_info, lmb_nr=lmb_nr,
+        return dict(compat=compat, cap_counts_fg=vodka_08(), mfg_lock=mfg_lock(vdir) if kind == "vodka" else None, vram_fit=vfit, vram_model_version=vmodel_ver, fps_target=tgt_info, lmb_nr=lmb_nr,
             app=APP, app_version=APP_VERSION,
             runner=r, runners=DISCOVERED.get("list") or [], runner_kind=kind,
             settings_path=path, settings_exists=bool(text is not None),
@@ -3860,6 +4399,14 @@ STREAM_KEYS_RX = re.compile(r"^(lod_scale|draw_scale|grass_lod|vehicle_hd_count|
 HITCH_WORDS = dict(cpu="CPU preparing the frame", gpu="waiting on the GPU", memory="memory uploads",
                    other="game thread / Windows", compile="shader compiling")
 
+def reflex_bound(run, vals):
+    """What limited the frame rate, read from Reflex: it delays each frame only while the graphics card is behind."""
+    slp, fps = run.get("reflex_sleep_ms"), run.get("steady_fps") or run.get("fps_median")
+    if slp is None or not fps or held_by_cap(fps, cap_fps(vals), vals) or fps >= 0.95 * cap_fps(vals):
+        return None
+    share = slp / (1000 / fps)
+    return "gpu" if share >= 0.12 else "cpu" if share <= 0.03 else None
+
 def evaluate_run(run, crashes, game_running):
     """Classify one play session: crash / vram / stutter / slow / good / short."""
     st, en = run.get("start") or 0, run.get("end") or 0
@@ -3960,6 +4507,11 @@ def evaluate_run(run, crashes, game_running):
         bound = "cpu" if busy < 75 else "gpu" if busy >= 90 else bound   # under the cap with an idle GPU = CPU-bound
         reasons.append(f"GPU about {busy}% busy below the frame cap, so this was {'CPU' if busy < 75 else 'GPU'}-limited"
                        if busy < 75 or busy >= 90 else f"GPU about {busy}% busy")
+    rb = reflex_bound(run, vals)
+    if rb:                                  # direct evidence beats guessing from a few stutters
+        bound = rb
+        reasons.append(f"Reflex held frames back {run['reflex_sleep_ms']:.0f} ms on average, waiting on the graphics card: "
+                       "GPU-limited" if rb == "gpu" else "Reflex had nothing to wait for below the frame cap: CPU-limited")
     if kind == "crash" and locals().get("ck") in ("setup", "game", "memory"):
         reasons.append("This crash type points at setup/game files/pagefile, not graphics settings")
     return dict(kind=kind, crash_kind=locals().get("ck"), reasons=reasons, start=st, held_by_cap=capped,
@@ -5315,6 +5867,414 @@ def parse_vodka_settings(src):
                                when=m.group(5), env=None)
     return out
 
+# ---------------------------------------------------------------- quality levels: Low / Medium / High / Ultra
+# Each level is a ceiling. The tuner sets every setting Auto may manage to that level, held down by what your
+# hardware can run, what caused trouble before (Auto's ceilings), your RAM, VODKA's video memory estimate, and
+# then, if you set a frame rate target, lowered step by step until your last session's frame rate, scaled by a
+# simple cost model, reaches it. Nothing is written: the result loads as unsaved changes to review.
+QUALITY_TIERS = ["low", "medium", "high", "ultra"]
+TIER_FIXED = {
+    "upscaler_mode": dict(low="performance", medium="balanced", high="quality", ultra="native"),
+    "texture_detail": dict(low="1 level down", medium="full", high="full", ultra="full"),
+    "ray_reconstruction": dict(low="off", medium="off", high="on", ultra="on"),
+    "draw_scale": dict(low="70%", medium="90%", high="100%", ultra="125%"),
+    "crowd_density": dict(low="65%", medium="85%", high="100%", ultra="100%"),
+    "traffic_density": dict(low="65%", medium="85%", high="100%", ultra="100%"),
+}
+PIX = {"native": 1.0, "ultra quality": 0.59, "quality": 0.444, "balanced": 0.34, "performance": 0.25,
+       "ultra performance": 0.111}
+
+def _tier_pick(k, tier, cur_default):
+    """The value for setting k at this quality level, before any hardware limit."""
+    if k in TIER_FIXED:
+        return TIER_FIXED[k][tier]
+    lad = ladder(k)
+    if not lad:
+        return None
+    ti = QUALITY_TIERS.index(tier)
+    if set(lad) <= set(QUALITY):
+        fits = [q for q in QUALITY[:ti + 1] if q in lad]
+        return fits[-1] if fits else lad[0]
+    if lad == UNTESTED_LADDER:
+        return ["default", "default", "high", "ultra"][ti]
+    if len(lad) == 2:                      # a feature switch, ordered off -> on by quality
+        return lad[1] if ti >= 2 else lad[0]
+    # numeric scales: anchored on the game's own value (medium), one step either side, top for ultra
+    base = level(k, cur_default)
+    if base is None:
+        base = len(lad) // 2
+    idx = [max(0, base - 1), base, min(len(lad) - 1, base + 1), len(lad) - 1][ti]
+    return lad[idx]
+
+# Frame time model. GPU ms = base + pixels + ray reconstruction + DLSS 5 + quality settings + generated frames. The shares below are only
+# a starting point (measured on one PC at 1440p); every session on this PC pulls them toward what it really measured.
+FPS_PRIOR = [0.22, 0.28, 0.05, 0.19, 0.23, 0.03]
+
+def _gpu_features(vals):
+    g = lambda k: vals.get(k, "default")
+    um = g("upscaler_mode")
+    um = DEFAULT_IS["upscaler_mode"] if um == "default" else um
+    sc = _num(g("neural_rendering_scale")) if g("neural_rendering_scale") != "default" else 100
+    sc = (sc or 100) / 100
+    passes = {"2x": 2, "3x": 3}.get(g("neural_rendering_passes"), 1)
+    nr = passes * (0.1 + 0.9 * sc * sc) if g("neural_rendering") == "on" else 0
+    keys = (set(UNTESTED_AUTO) | {k for k, c in DYN["classes"].items() if c == "gpu"} | {"full_reflections"}) \
+        - {"upscaler_mode", "ray_reconstruction"}
+    tot = got = 0
+    for k in keys:
+        lad, l = ladder(k), level(k, g(k))
+        if lad and l is not None and len(lad) > 1:
+            w = 5 if k in FPS_GPU_HEAVY else 1
+            tot += w
+            got += w * l / (len(lad) - 1)
+    return [1.0, PIX.get(um, 0.444), 1.0 if g("ray_reconstruction") == "on" else 0.0, nr, got / tot if tot else 0.5,
+            float(fg_mult(vals) - 1)]
+
+def _cpu_load(vals):
+    """Relative CPU cost. Kept small: sessions show distance and density settings move CPU time far less than
+    their names suggest."""
+    d = lambda k: (_num(vals[k]) / 100) if str(vals.get(k, "")).endswith("%") and _num(vals[k]) else 1.0
+    return 0.9 + 0.06 * d("draw_scale") + 0.02 * d("crowd_density") + 0.02 * d("traffic_density")
+
+def _solve(A, y):
+    n = len(y)
+    M = [row[:] + [y[i]] for i, row in enumerate(A)]
+    for i in range(n):
+        p = max(range(i, n), key=lambda r: abs(M[r][i]))
+        M[i], M[p] = M[p], M[i]
+        for r in range(n):
+            if r != i:
+                f = M[r][i] / M[i][i]
+                M[r] = [a_ - f * b_ for a_, b_ in zip(M[r], M[i])]
+    return [M[i][n] / M[i][i] for i in range(n)]
+
+def fps_samples(runs, ignored=()):
+    """Sessions usable as measurements, newest last: steady gameplay that wasn't sitting at the frame rate cap."""
+    out = []
+    for r in runs or []:
+        vals = (r.get("settings") or {}).get("values") or {}
+        fps, secs = r.get("steady_fps"), r.get("steady_s") or 0
+        if not fps and r.get("fps_median"):          # runners that don't log draw counts
+            fps, secs = r["fps_median"], max(0, (r.get("duration_s") or 0) - 180)
+        if r.get("kind") != "Play" or not vals or not fps or secs < 25:
+            continue
+        capped = held_by_cap(fps, cap_fps(vals), vals) or fps >= 0.95 * cap_fps(vals)
+        busy = r.get("gpu_busy_median")
+        bound = reflex_bound(r, vals) or ("cpu" if busy is not None and busy < 75 else "gpu")
+        out.append(dict(start=r.get("start"), vals=vals, fps=fps, secs=secs, capped=bool(capped), bound=bound,
+                        sleep=r.get("reflex_sleep_ms"), ignored=round(r.get("start") or 0) in ignored))
+    return out
+
+class FpsModel:
+    """Frame rate for a set of settings, learned from this PC's sessions."""
+    def __init__(self, samples):
+        self.all = [x for x in samples if not x["ignored"] and not x["capped"]]
+        use = [x for x in self.all if x["bound"] == "gpu"][-12:]
+        self.ok, self.n = bool(use), len(use)
+        cpu = [((1000 / x["fps"]) - (x["sleep"] or 0)) / _cpu_load(x["vals"]) for x in self.all
+               if x["sleep"] is not None or x["bound"] == "cpu"]
+        self.cpu_ms = statistics.median(cpu[-8:]) if cpu else None
+        if not use:
+            return
+        rows = [(_gpu_features(x["vals"]), 1000 / x["fps"],
+                 min(1.0, x["secs"] / 300) ** 0.5 * 0.9 ** (len(use) - 1 - i)) for i, x in enumerate(use)]
+        dot = lambda c, f: sum(p * q for p, q in zip(c, f))
+        s0 = sum(w * y / dot(FPS_PRIOR, f) for f, y, w in rows) / sum(w for _f, _y, w in rows)
+        prior = [s0 * p for p in FPS_PRIOR]
+        n = len(prior)
+        A = [[0.0] * n for _ in range(n)]
+        rhs = [0.0] * n
+        for i in range(n):
+            lam = 1 / (0.5 * prior[i]) ** 2
+            A[i][i] += lam
+            rhs[i] += lam * prior[i]
+        for f, y, w in rows:
+            g = w / (0.08 * y) ** 2
+            for i in range(n):
+                rhs[i] += g * f[i] * y
+                for j in range(n):
+                    A[i][j] += g * f[i] * f[j]
+        self.A = A
+        c = _solve(A, rhs)
+        self.c = [min(max(v, 0.3 * p), 2.5 * p) for v, p in zip(c, prior)]
+        # half of the newest session's leftover error carries over: same area of the map, same play style
+        f, y, _w = rows[-1]
+        self.adj = (y / dot(self.c, f)) ** 0.5
+
+    def ms(self, vals):
+        g = self.adj * sum(p * q for p, q in zip(self.c, _gpu_features(vals)))
+        c = self.cpu_ms * _cpu_load(vals) if self.cpu_ms else 0
+        return g, c
+
+    def fps(self, vals):
+        return 1000 / max(self.ms(vals))
+
+    def doubt(self, vals):
+        """How unsure this estimate is (share of frame time): small near settings you've played, bigger for
+        changes no session has tried yet."""
+        f = _gpu_features(vals)
+        return max(0.0, sum(a * b for a, b in zip(f, _solve(self.A, f)))) ** 0.5 / max(self.ms(vals))
+
+def fps_spread(samples):
+    """Typical miss on this PC: predict each session from the others and compare."""
+    use = [x for x in samples if not x["ignored"] and not x["capped"] and x["bound"] == "gpu"][-8:]
+    miss = []
+    for x in use:
+        m = FpsModel([y for y in samples if y is not x])
+        if m.ok:
+            miss.append(abs(m.fps(x["vals"]) / x["fps"] - 1))
+    if len(miss) < 2:
+        return 0.2
+    return min(0.35, max(0.1, 1.3 * sum(miss) / len(miss), 0.8 * max(miss)))
+
+def fps_ignored():
+    return set(load_json(rfile("fps_ignore.json"), {}).get("sessions") or [])
+
+def real_values(st):
+    """The settings as the runner will really run them: Larp More Better switches DLSS 5 off when it can't use it."""
+    vals, nr = dict(st.get("values") or {}), st.get("lmb_nr")
+    if st.get("runner_kind") == "lmb" and vals.get("neural_rendering") == "on" and not (
+            nr and nr.get("supported") and nr.get("installed")):
+        vals["neural_rendering"] = "off"
+    return vals
+
+def cap_ceiling(vals, choices, target):
+    """The most real fps the frame rate cap allows: the highest cap there is when a target may raise it, else the
+    current one. None when there's no fixed cap."""
+    now = str(vals.get("frame_rate", "default"))
+    nums = [int(c) for c in choices or [] if str(c).isdigit()]
+    top = max(nums) if target and nums else int(now) if now.isdigit() else None
+    return top / (fg_mult(vals) if vodka_08() else 1) if top else None
+
+def quality_plan(tier, target=None, st=None):
+    """Settings for one quality level, fitted to the hardware, past trouble and (optionally) a real-fps target."""
+    if tier not in QUALITY_TIERS:
+        return dict(ok=False, error="unknown level")
+    st = st or TUNER.state()
+    mem = AUTO.load()
+    hw = hardware_scan(st["vodka_dir"])
+    schema = {x["key"]: x for x in st["schema"]}
+    cur = real_values(st)
+    tdef = dict(mem.get("title_defaults") or {})
+    for run in st["runs"]:
+        tdef.update(run.get("title_defaults") or {})
+    build_ladders(st["schema"], tdef)
+    keys = mem.get("keys") or {}
+    locked = set(mem.get("locked", [])) | bugs_testing_keys()
+    extra = bool(mem.get("include_extra"))
+    untested_ok = bool(mem.get("include_untested"))
+    g = hw.get("gpu") or {}
+    nvidia = g.get("vendor") == "nvidia"
+    vram = (g.get("vram_mb") or 8192) / 1024
+    cores = hw.get("cores") or 6
+    ram_cap, _ram = ram_caps(hw)
+    hwmax, _why = max_preset(hw, st["launcher"], True, keys)
+    managed = []
+    for k in list(UP_ORDER) + sorted(DYN["ladders"]):
+        if k in managed or k == "frame_rate" or k not in schema or not ladder(k):
+            continue
+        if k in locked or k in NEW_KEYS or k in AUTO_EXCLUDE or schema[k].get("auto") is False:
+            continue
+        if k in EXTRA_KEYS and not extra:
+            continue
+        if schema[k].get("section") == "untested" and not untested_ok:
+            continue
+        if k in NVIDIA_ONLY and not nvidia:
+            continue
+        managed.append(k)
+    vals, why, held = {}, {}, []
+    def clamp(k, v, limit, reason):
+        if limit is None or v is None:
+            return v
+        a, b = level(k, v), level(k, limit)
+        if a is not None and b is not None and a > b:
+            held.append(k)
+            why[k] = reason
+            return limit
+        return v
+    for k in managed:
+        v = _tier_pick(k, tier, tdef.get(k, "default"))
+        if v is None or v not in schema[k]["values"]:
+            continue
+        why[k] = f"{tier} level"
+        if k in hwmax:
+            v = clamp(k, v, hwmax[k], "held to what your hardware should run")
+        if DYN["classes"].get(k) == "cpu" and _num(v) is not None and not extra:
+            lad = ladder(k)
+            nums = [_num(x) for x in lad]
+            basev = nums[3] if len(lad) == 7 and None not in nums and nums[3] else 1.0
+            if _num(v) > 2 * basev:
+                fits = [x for x in lad if _num(x) is not None and _num(x) <= 2 * basev]
+                v = clamp(k, v, fits[-1] if fits else v, "far distances load the CPU and streaming hard")
+        if k == "texture_detail" and vram < 8:
+            v = clamp(k, v, "1 level down" if vram >= 6 else "2 levels down", f"{vram:.0f} GB of video memory")
+        if k == "draw_scale" and cores < 8:
+            v = clamp(k, v, "100%", f"{cores}-core CPU")
+        v = clamp(k, v, ram_cap.get(k), "your system RAM")
+        v = clamp(k, v, (keys.get(k) or {}).get("ceiling"), "higher caused trouble in an earlier session")
+        vals[k] = v
+    for x in fixes_undone(dict(cur, **vals)):       # never undo a fix you confirmed in the Troubleshooter
+        if vals.get(x["key"]) != cur.get(x["key"], "default"):
+            vals.pop(x["key"], None)
+    proj = dict(cur, **vals)
+    # VODKA: check the picks against its own video memory estimate, trim like its launcher would
+    vnote = None
+    if st.get("runner_kind") == "vodka":
+        try:
+            model = vram_model(st.get("vodka_version"), fetch=False)
+            fit = vram_fit(model, st.get("gpu") or {}, st.get("launcher") or {}, proj, _DISPLAY.get("size"),
+                           vram_observed(st.get("settings_path")), locked=set(locked) | {"neural_rendering", "frame_warp"})
+            if fit and fit["verdict"] == "over":
+                for tr in fit["trims"]:
+                    if not tr["launcher"] and tr["key"] in vals:
+                        vals[tr["key"]] = tr["value"]
+                        why[tr["key"]] = "trimmed to fit VODKA's video memory estimate"
+                        held.append(tr["key"])
+                proj = dict(cur, **vals)
+                vnote = "Trimmed to fit VODKA's video memory estimate for your card."
+        except Exception:
+            pass
+    # what this PC really did, from its own sessions
+    samples = fps_samples(st["runs"], fps_ignored())
+    fm = FpsModel(samples)
+    last = next((x for x in reversed(samples) if not x["ignored"]), None)
+    est = lambda vs: fm.fps(vs) if fm.ok else None
+    # the level you picked comes first: a target may take a setting one level down, never further
+    below = QUALITY_TIERS[max(0, QUALITY_TIERS.index(tier) - 1)]
+    floor = {k: _tier_pick(k, below, tdef.get(k, "default")) for k in vals}
+    lowered, reach = [], []
+    ceil_fps = cap_ceiling(cur, (schema.get("frame_rate") or {}).get("values"),
+                           target if "frame_rate" not in locked else None)
+    asked, target = target, min(target, int(ceil_fps)) if target and ceil_fps else target
+    before_vals, before_why, before_proj = dict(vals), dict(why), dict(proj)
+    if target and fm.ok:
+        for _ in range(300):
+            e_now = est(proj)
+            if e_now >= target:
+                break
+            best = None
+            for k in vals:
+                lad = ladder(k)
+                lc, lf = level(k, proj.get(k, "default")), level(k, floor.get(k))
+                if lc is None or lc == 0 or (lf is not None and lc <= lf):
+                    continue
+                gain = est(dict(proj, **{k: lad[lc - 1]})) - e_now
+                score = gain * (0.3 + lc / (len(lad) - 1))              # ease everything down evenly, highest first
+                if gain > 0.08 and (best is None or score > best[0]):   # not worth the looks for less than that
+                    best = (score, k, lad[lc - 1])
+            if not best:
+                break
+            proj[best[1]] = vals[best[1]] = best[2]
+            why[best[1]] = f"lowered for your {target} fps target"
+            if best[1] not in lowered:
+                lowered.append(best[1])
+        if est(proj) < target * 0.97:       # out of reach with what this may change: what would get there?
+            # and don't trade away the looks for a few fps that still miss it
+            vals, why, proj, lowered = before_vals, before_why, before_proj, []
+            trial = dict(proj)
+            def step(k, v, text):
+                if k in schema and v in schema[k]["values"] and trial.get(k, "default") != v:
+                    before = est(trial)
+                    after = est(dict(trial, **{k: v}))
+                    if est(trial) < target and after > before + 0.5:
+                        trial[k] = v
+                        reach.append(dict(key=k, to=v, text=text, est=round(after), locked=k in set(mem.get("locked", []))))
+            um = lambda: level("upscaler_mode", trial.get("upscaler_mode", "default")) or 0
+            if trial.get("neural_rendering") == "on":
+                step("neural_rendering", "off", "DLSS 5 Neural Rendering off")
+            for v, nm in () if "upscaler_mode" in locked else (("quality", "Quality"), ("balanced", "Balanced"), ("performance", "Performance")):
+                if um() > level("upscaler_mode", v):
+                    step("upscaler_mode", v, f"upscaling at {nm}")
+            step("ray_reconstruction", "off", "Ray Reconstruction off")
+    est_fps = est(proj)
+    if est_fps and ceil_fps:
+        est_fps = min(est_fps, ceil_fps)
+    spread = min(0.4, (fps_spread(samples) ** 2 + fm.doubt(proj) ** 2) ** 0.5) if fm.ok else None
+    bound = None
+    if fm.ok:
+        g_ms, c_ms = fm.ms(proj)
+        bound = "cpu" if c_ms > g_ms else "gpu"
+    changes = {k: dict(frm=cur.get(k, "default"), to=v, why=why.get(k, ""))
+               for k, v in vals.items() if str(cur.get(k, "default")) != str(v)}
+    if target and "frame_rate" in schema and "frame_rate" not in locked:
+        want = cap_for_target(target, proj, schema["frame_rate"]["values"])
+        now = cur.get("frame_rate", "default")
+        if want and (not str(now).isdigit() or int(want) > int(now)):
+            changes["frame_rate"] = dict(frm=now, to=want, why=f"cap that lets you reach {target} real fps"
+                                         + (" (frame generation counts against it)" if fg_mult(proj) > 1 and vodka_08() else ""))
+    notes = []
+    mult = fg_mult(cur)
+    if asked and target != asked:
+        notes.append(f"With {mult}x frame generation, the highest frame rate cap allows {target} real fps, so this aims "
+                     f"for {target} instead of {asked}. A lower multiplier allows more." if mult > 1 else
+                     f"The highest frame rate cap allows {target} real fps, so this aims for that.")
+    if not fm.ok:
+        notes.append("No usable session measured yet, so there's no frame rate estimate and this follows your hardware "
+                     "only. Play a few minutes below the frame rate cap, then pick a level again.")
+    else:
+        notes.append(f"Measured from {fm.n} session{'s' if fm.n != 1 else ''} on this PC. The newest ran at "
+                     f"{last['fps']:.0f} real fps, limited by your {'CPU' if last['bound'] == 'cpu' else 'graphics card'}.")
+        if target and est_fps < target * 0.97 and not lowered:
+            txt = f"{target} real fps is out of reach at {tier.capitalize()}, so everything stays at the level you picked."
+            if reach:
+                txt += " Added one after another, these are estimated to give (real fps): " + ", ".join(
+                    f"{x['text']}{' (on your keep-as-is list)' if x['locked'] else ''} about {x['est']}" for x in reach) + "."
+            if not reach or reach[-1]["est"] < target:
+                cc = 1000 / fm.ms(proj)[1] if fm.cpu_ms else None
+                if cc and cc < target * 1.05:
+                    txt += f" Your CPU then tops out around {cc:.0f}."
+            notes.append(txt)
+            if "upscaler_mode" in locked and (level("upscaler_mode", proj.get("upscaler_mode", "default")) or 0) > 2:
+                um_ = proj.get("upscaler_mode", "default")
+                notes.append(f"Upscaling stays at {um_.capitalize() if um_ != 'default' else 'the default'} because you "
+                             "picked it. It's usually one of the biggest things you could change for more fps.")
+        if lowered:
+            notes.append(f"{len(lowered)} settings go one step below {tier.capitalize()} to reach {target} real fps.")
+    if vnote:
+        notes.append(vnote)
+    if locked & set(DYN["ladders"]):
+        notes.append("Settings on your keep-as-is list and fixes being tested aren't touched.")
+    return dict(ok=True, tier=tier, target=target, est_fps=round(est_fps) if est_fps else None,
+                est_lo=round(est_fps * (1 - spread)) if est_fps else None, est_hi=round(min(est_fps * (1 + spread), ceil_fps or 1e9)) if est_fps else None,
+                reachable=bool(not asked or not est_fps or est_fps >= asked * 0.97), reach=reach,
+                base_fps=round(last["fps"]) if last else None, bound=bound,
+                changes=changes, lowered=lowered, held=sorted(set(held) & set(changes)), notes=notes,
+                count=len(changes))
+
+def quality_result(runs):
+    """How the last quality pick turned out: its estimate against the first session that ran with those settings."""
+    q = load_json(rfile("quality_pick.json"), {})
+    if not q.get("time") or not q.get("est_lo"):
+        return None
+    for r in runs or []:
+        vals = (r.get("settings") or {}).get("values") or {}
+        if (r.get("start") or 0) > q["time"] and r.get("steady_fps") and \
+                all(str(vals[k]) == str(v) for k, v in (q.get("values") or {}).items()
+                    if k in vals and k != "neural_rendering"):
+            return dict(tier=q.get("tier"), lo=q["est_lo"], hi=q["est_hi"], got=round(r["steady_fps"]))
+    return None
+
+def state_with(values):
+    """The current state with the page's unsaved changes on top."""
+    st = TUNER.state()
+    if isinstance(values, dict) and values:
+        st["values"] = dict(st["values"], **{str(k): str(v) for k, v in list(values.items())[:400]})
+    return st
+
+def quality_preview(target=None, values=None):
+    out, st = [], state_with(values)
+    for t in QUALITY_TIERS:
+        try:
+            p = quality_plan(t, target, st)
+            out.append({k: p.get(k) for k in ("tier", "est_fps", "est_lo", "est_hi", "reachable", "count")}
+                       | dict(lowered=len(p.get("lowered") or [])))
+        except Exception as e:
+            out.append(dict(tier=t, error=str(e)[:200]))
+    runs = st["runs"]
+    smp = [dict(id=round(x["start"] or 0), start=x["start"], fps=round(x["fps"]), ignored=x["ignored"], capped=x["capped"],
+                secs=x["secs"]) for x in fps_samples(runs, fps_ignored())][-8:]
+    return dict(tiers=out, target=target, sessions=smp[::-1], last=quality_result(runs))
+
 # ---------------------------------------------------------------- frame rate target: what would get you there
 FPS_GPU_HEAVY = ["volumetrics_quality", "global_illumination_quality", "reflection_quality", "directional_shadow_quality",
                  "local_shadow_quality", "rt_directional_shadows", "shadow_soft_shadows", "lighting_quality",
@@ -5325,7 +6285,7 @@ def fps_suggestions(st, target=None):
     """Your last real session against your frame rate target, and the changes most likely to close the gap,
     biggest first. Includes features Auto leaves to you (Neural Rendering, native resolution, DLSS preset)."""
     target = target or target_fps()
-    vals = dict(st.get("values") or {})
+    vals = real_values(st)
     schema = {x["key"]: x for x in st.get("schema") or []}
     launcher = st.get("launcher") or {}
     locked = set(load_json(rfile("auto.json"), {}).get("locked", []))
@@ -5344,6 +6304,8 @@ def fps_suggestions(st, target=None):
             x = schema.get(key)
             if not x or to not in x["values"] or g(key) == to:
                 return
+            if key in ("upscaler_mode", "frame_generation") and key in locked:
+                return                                       # you picked this mode yourself
             label = label or x.get("label") or key
         out.append(dict(key=key, to=to, frm=(launcher.get(key) if launcher_opt else g(key)), impact=impact, why=why,
                         label=label or key, launcher=launcher_opt, locked=key in locked))
@@ -7319,7 +8281,7 @@ def release_body(notes, last=None):
         out.append("- Small fixes and improvements.")
     return "## What's new\n" + "\n".join(out)
 
-REPO_FILES_B64 = "eyJSRUFETUUubWQiOiAiPGRpdiBhbGlnbj1cImNlbnRlclwiPlxuXG4jIFx1ZDgzZVx1ZGQ2YSBTYW1taWNoIFR1bmVyXG5cbioqQSBncmFwaGljcyB0dW5pbmcgY29tcGFuaW9uIGZvciB0aGUgVk9ES0EgYW5kIExhcnAgTW9yZSBCZXR0ZXIgR1RBIFZJIHJ1bm5lcnMgb24gV2luZG93cyoqXG5cbiFbUGxhdGZvcm1dKGh0dHBzOi8vaW1nLnNoaWVsZHMuaW8vYmFkZ2UvcGxhdGZvcm0tV2luZG93cyUyMDEwJTIwJTdDJTIwMTEtMDA3OEQ2KVxuIVtQeXRob25dKGh0dHBzOi8vaW1nLnNoaWVsZHMuaW8vYmFkZ2UvcHl0aG9uLTMuMTAlMkItMzc3NkFCKVxuIVtWT0RLQV0oaHR0cHM6Ly9pbWcuc2hpZWxkcy5pby9iYWRnZS9WT0RLQS0wLjkuMS04QTJCRTIpXG4hW1N0YXR1c10oaHR0cHM6Ly9pbWcuc2hpZWxkcy5pby9iYWRnZS9zdGF0dXMtd29yayUyMGluJTIwcHJvZ3Jlc3Mtb3JhbmdlKVxuIVtVcGRhdGVzXShodHRwczovL2ltZy5zaGllbGRzLmlvL2JhZGdlL3VwZGF0ZXMtc2lnbmVkLXN1Y2Nlc3MpXG5cblsqKlx1MmIwNyBEb3dubG9hZCB0aGUgbGF0ZXN0IHZlcnNpb24qKl0oaHR0cHM6Ly9naXRodWIuY29tL1NhbW1pY2hWZW5kb3Ivc2FtbWljaC10dW5lci9yZWxlYXNlcy9sYXRlc3QvZG93bmxvYWQvU2FtbWljaC1UdW5lci56aXApIFx1MDBiNyBbUmVsZWFzZSBub3Rlc10oaHR0cHM6Ly9naXRodWIuY29tL1NhbW1pY2hWZW5kb3Ivc2FtbWljaC10dW5lci9yZWxlYXNlcykgXHUwMGI3IFtSZXBvcnQgYW4gaXNzdWVdKGh0dHBzOi8vZ2l0aHViLmNvbS9TYW1taWNoVmVuZG9yL3NhbW1pY2gtdHVuZXIvaXNzdWVzKVxuXG48L2Rpdj5cblxuLS0tXG5cbj4gWyFOT1RFXVxuPiAqKlNhbW1pY2ggVHVuZXIgaXMgYSB3b3JrIGluIHByb2dyZXNzLioqIFRoZSBydW5uZXJzIGl0IHN1cHBvcnRzIGNoYW5nZSBvZnRlbiwgYW5kIGV2ZXJ5IFBDIGlzIGRpZmZlcmVudC4gVGhlIHR1bmVyIGdldHMgbW9zdCBzZXR1cHMgdG8gYSBnb29kIHBsYWNlIG9uIGl0cyBvd24sIGJ1dCBleHBlY3QgdG8gbWFrZSBhbiBvY2Nhc2lvbmFsIG1hbnVhbCBhZGp1c3RtZW50LCBlc3BlY2lhbGx5IHJpZ2h0IGFmdGVyIGEgcnVubmVyIHVwZGF0ZS4gRmVlZGJhY2sgYW5kIGJ1ZyByZXBvcnRzIGFyZSB3ZWxjb21lLlxuXG4jIyBXaGF0IGl0IGRvZXNcblxuVk9ES0EncyBsYXVuY2hlciBwaWNrcyBnb29kIHN0YXJ0aW5nIHNldHRpbmdzLiBTYW1taWNoIFR1bmVyIGlzIGZvciB3aGF0IGNvbWVzIGFmdGVyOiB3aGVuIHRoZSBnYW1lIHN0dXR0ZXJzLCBjcmFzaGVzIG9yIGxvb2tzIHdyb25nLCBhbmQgeW91IHdhbnQgdG8ga25vdyB3aGljaCBzZXR0aW5nIGlzIHRvIGJsYW1lLlxuXG5JdCByZWFkcyB5b3VyIGhhcmR3YXJlLCBWT0RLQSdzIHNldHRpbmdzIGZpbGUgYW5kIFZPREtBJ3Mgb3duIHNlc3Npb24gbG9ncy4gSXQgZXhwbGFpbnMgd2hhdCBlYWNoIHNldHRpbmcgZG9lcyBhbmQgd2hhdCBpdCBjYW4gYnJlYWssIGp1ZGdlcyBob3cgeW91ciBzZXNzaW9ucyBhY3R1YWxseSByYW4sIHN1Z2dlc3RzIGZpeGVzIG9uZSBjaGFuZ2UgYXQgYSB0aW1lLCBhbmQga2VlcHMgYSB3YXkgYmFjayB0byBhIHNldHVwIHRoYXQgd29ya2VkLlxuXG4jIyBGZWF0dXJlc1xuXG4jIyMgVHVuaW5nXG4tICoqRXZlcnkgc2V0dGluZywgZXhwbGFpbmVkOioqIGFsbCBvZiBWT0RLQSdzIHNldHRpbmdzLCBpbmNsdWRpbmcgdGhlIHVudGVzdGVkIG9uZXMgaXRzIGxhdW5jaGVyIGRvZXNuJ3Qgc2hvdywgd2l0aCBwbGFpbi1sYW5ndWFnZSBkZXNjcmlwdGlvbnMsIHdoZW4gZWFjaCBjaGFuZ2UgdGFrZXMgZWZmZWN0LCBhbmQgd2FybmluZ3MgZm9yIHZhbHVlcyB0aGF0IGNyYXNoLCBsb29rIHdyb25nLCBuZWVkIGEgbWlzc2luZyBkb3dubG9hZCBvciBkbyBub3RoaW5nIG9uIHlvdXIgY2FyZC5cbi0gKipBdXRvIHByZXNldDoqKiBzY2FucyB5b3VyIEdQVSwgQ1BVIGFuZCBSQU0sIHRoZW4gdHVuZXMgb3ZlciBhIGZldyBwbGF5IHNlc3Npb25zLiAqQ2xpbWIgdXAqIHJhaXNlcyBxdWFsaXR5IG9uZSBzdGVwIGF0IGEgdGltZTsgKlN0YXJ0IGF0IG1heCogYmVnaW5zIGhpZ2ggYW5kIGJhY2tzIG9mZiB3aGF0ZXZlciBjYXVzZXMgdHJvdWJsZS4gU2V0dGluZ3MgeW91IG1hcmsgKmtlZXAgYXMgaXMqIGFyZSBuZXZlciB0b3VjaGVkLlxuLSAqKkxlYXJucyBmcm9tIHlvdXIgc2Vzc2lvbnM6KioganVkZ2VzIGVhY2ggc2Vzc2lvbiBmcm9tIFZPREtBJ3MgbG9ncyAoZnJhbWUgcmF0ZSwgdmlkZW8gbWVtb3J5LCBzeXN0ZW0gUkFNLCBzdHV0dGVyLCBjcmFzaGVzKSBhbmQgdGVsbHMgQ1BVLXNpZGUgc3R1dHRlciBmcm9tIEdQVS1zaWRlIHN0dXR0ZXIsIHNvIGl0IGxvd2VycyB0aGUgcmlnaHQgc2V0dGluZ3MuXG4tICoqXHVkODNjXHVkZmFmIEZyYW1lIHJhdGUgdGFyZ2V0OioqIHBpY2sgdGhlIHJlYWwgZnBzIHlvdSB3YW50LiBBdXRvIHR1bmVzIHRvd2FyZCBpdCAoaW5jbHVkaW5nIHRoZSBmcmFtZSByYXRlIGNhcCBpdCBuZWVkcyksIGFuZCB0aGUgVHVuZSB0YWIgbGlzdHMgdGhlIGNoYW5nZXMgbW9zdCBsaWtlbHkgdG8gZ2V0IHlvdSB0aGVyZSwgYmlnZ2VzdCBmaXJzdCwgd2l0aCBvbmUtY2xpY2sgYXBwbHkuXG4tICoqVmlkZW8gbWVtb3J5IGVzdGltYXRlOioqIHVzZXMgVk9ES0EncyBvd24gbW9kZWwsIHRoZSBzYW1lIG9uZSBpdHMgbGF1bmNoZXIgc2hvd3MsIHVwZGF0ZWQgbGl2ZSBhcyB5b3UgY2hhbmdlIHNldHRpbmdzLiBOZXh0IHRvIGl0IGlzIHdoYXQgeW91ciBsYXN0IHNlc3Npb24gcmVhbGx5IHVzZWQsIGJlY2F1c2UgdGhlIG1lYXN1cmVtZW50IGJlYXRzIGFueSBlc3RpbWF0ZS5cbi0gKipTdGFibGUgc25hcHNob3RzOioqIHJlbWVtYmVycyBzZXR1cHMgdGhhdCByYW4gd2VsbCBhbmQgcmVzdG9yZXMgb25lIGluIGEgY2xpY2suXG5cbiMjIyBGaXhpbmcgcHJvYmxlbXNcbi0gKipcdWQ4M2VcdWRlN2EgVHJvdWJsZXNob290ZXI6KiogcGljayB3aGF0IHlvdSBzYXcsIHN1Y2ggYXMgYmxvY2t5IHNoYWRvd3MsIHNoaW1tZXJpbmcgdHJlZXMsIGZsaWNrZXJpbmcgY2FyIHdpbmRvd3MsIGdob3N0aW5nLCBwb3AtaW4sIG91dCBvZiB2aWRlbyBtZW1vcnksIHN0dXR0ZXIgb3IgY3Jhc2hlcy4gVGhlIHR1bmVyIHN1Z2dlc3RzIHRoZSBtb3N0IGxpa2VseSBzZXR0aW5nIHRvIGNoYW5nZTsgY2hvb3NlIGhvdyBmYXIgdG8gbG93ZXIgaXQuIEFmdGVyIHlvdXIgbmV4dCBzZXNzaW9uIGl0IGFza3Mgd2hldGhlciBpdCBoZWxwZWQsIGtlZXBzIHdoYXQgd29ya2VkIGFuZCB1bmRvZXMgd2hhdCBkaWRuJ3QuXG4tICoqQ29uZmlybWVkIGZpeGVzIHN0aWNrOioqIEF1dG8gbmV2ZXIgdW5kb2VzIGEgZml4IHlvdSBjb25maXJtZWQsIGFuZCB0aGUgdHVuZXIgd2FybnMgeW91IGlmIG9uZSBnZXRzIGNoYW5nZWQgYmFjay5cbi0gKipMaXZlIHNlc3Npb24gdmlldzoqKiByZWFsLXRpbWUgZnJhbWUgcmF0ZSwgdmlkZW8gbWVtb3J5IGFuZCBoaXRjaGVzIHdoaWxlIHlvdSBwbGF5LCBwbHVzIFZPREtBJ3Mgb3duIHBlcmZvcm1hbmNlIHdhcm5pbmdzLlxuLSAqKkNvbXBhcmUgc2Vzc2lvbnM6KiogdGljayB0d28gc2Vzc2lvbnMgdG8gc2VlIHNpZGUgYnkgc2lkZSB3aGF0IGNoYW5nZWQgYW5kIGhvdyBpdCByYW4uXG4tICoqXHVkODNkXHVkY2U0IFNoYXJlIHJlcG9ydDoqKiB0dXJucyB5b3VyIHNlc3Npb25zLCBjcmFzaGVzIGFuZCBmaXhlcyBpbnRvIGEgcmVhZHktdG8tcG9zdCBHaXRIdWIgaXNzdWUsIHdpdGggbm90aGluZyB0aGF0IGlkZW50aWZpZXMgeW91LlxuXG4jIyMgS2VlcGluZyB1cCB3aXRoIFZPREtBXG4tICoqVXBkYXRlIGNoZWNrOioqIHdoZW4gVk9ES0EgdXBkYXRlcywgdGhlIHR1bmVyIHJlYWRzIGl0cyBzb3VyY2UgdG8gZmluZCBuZXcsIGNoYW5nZWQgb3IgcmVtb3ZlZCBzZXR0aW5ncyBhbmQgY2hlY2tzIHRoYXQgeW91ciBmaXJzdCBzZXNzaW9uIG9uIHRoZSBuZXcgdmVyc2lvbiBjYW4gYmUgcmVhZC5cbi0gKipVcGRhdGUgbm90ZXMgaW4gcGxhaW4gd29yZHM6KiogVk9ES0EncyByZWxlYXNlIG5vdGVzIHN1bW1hcml6ZWQsIHdpdGggc2V0dGluZ3Mgd29ydGggcmV2aXNpdGluZyBiZWNhdXNlIG9mIHRoZSB1cGRhdGUuXG5cbiMjIyBDb252ZW5pZW5jZVxuLSAqKkdyYXBoaWNzIGRyaXZlciBzZXR0aW5nczoqKlxuICAtICoqTlZJRElBOioqIGFuaXNvdHJvcGljIGZpbHRlcmluZywgdGV4dHVyZSBmaWx0ZXJpbmcgcXVhbGl0eSwgcG93ZXIgbW9kZSBhbmQgbW9yZSwgYXBwbGllZCBvbmx5IHRvIHRoZSBnYW1lJ3MgcHJvZmlsZSBhbmQgZnVsbHkgcmV2ZXJzaWJsZS5cbiAgLSAqKkFNRCBhbmQgSW50ZWwgKGV4cGVyaW1lbnRhbCk6KiogQW50aS1MYWcsIENoaWxsLCBzaGFycGVuaW5nIGFuZCBzaW1pbGFyLiBBTUQgc2V0dGluZ3MgYXBwbHkgdG8gYWxsIGdhbWVzLCBzbyB0aGUgdHVuZXIgYXNrcyBmaXJzdCwgc2hvd3MgeW91ciBwcmV2aW91cyB2YWx1ZXMsIGFuZCBwdXRzIHRoZW0gYmFjayB3aGVuIFZPREtBIGNsb3Nlcy5cbi0gKipcdWQ4M2RcdWRjY2IgU2V0dGluZ3MgY29kZXM6KiogY29weSB5b3VyIHdob2xlIHNldHVwIGFzIGEgc2hvcnQgY29kZSBhbmQgcGFzdGUgb25lIGZyb20gYSBmcmllbmQuXG4tICoqT3BlbiBhbmQgY2xvc2UgVk9ES0EqKiBmcm9tIHRoZSB0dW5lciwgd2l0aCBwcm9tcHRzIHNvIHRoZSBsYXVuY2hlciBuZXZlciBvdmVyd3JpdGVzIHlvdXIgY2hhbmdlcy5cbi0gKipCYWNrdXBzIGJlZm9yZSBldmVyeSBjaGFuZ2UqKiwgbmFtZWQgcHJvZmlsZXMsIGFuZCBhIGZ1bGwgY2hhbmdlIGhpc3RvcnkuXG4tICoqR3VpZGVkIHRvdXJzKiogZm9yIGV2ZXJ5IHRhYiwgYW5kIGEgc2hvcnQgdG91ciBvZiB3aGF0J3MgbmV3IGFmdGVyIGVhY2ggdXBkYXRlLlxuXG4jIyBTdXBwb3J0ZWQgcnVubmVyc1xuXG5TYW1taWNoIFR1bmVyIHdhcyBkZXNpZ25lZCBhcm91bmQgKipWT0RLQSoqLCBhbmQgVk9ES0EgaXMgd2hlcmUgaXQgd29ya3MgYmVzdC4gRXZlcnkgZmVhdHVyZSBpcyBidWlsdCBhbmQgdGVzdGVkIGFnYWluc3QgaXQuXG5cbnwgUnVubmVyIHwgU3RhdHVzIHxcbnwtLS18LS0tfFxufCAqKlZPREtBKiogMC44LnggfCBcdTI3MDUgKipGdWxseSBzdXBwb3J0ZWQuKiogVGhlIGZvY3VzIG9mIHRoZSBwcm9qZWN0OiBldmVyeSBmZWF0dXJlIGFib3ZlLiB8XG58ICoqTGFycCBNb3JlIEJldHRlcioqIDAuOC54IHwgXHVkODNlXHVkZGVhICoqTmV3LioqIFNldHRpbmdzIChhbGwgb2YgYGxtYi50b21sYCksIGxhdW5jaGVyLCBzZXNzaW9uIGhpc3RvcnksIEF1dG8sIHRoZSBUcm91Ymxlc2hvb3RlciBhbmQgdGhlIGZyYW1lIHJhdGUgdGFyZ2V0LiBJdHMgbG9ncyBkb24ndCBpbmNsdWRlIHZpZGVvIG1lbW9yeSBvciBzdHV0dGVyIGRldGFpbHMsIHNvIHNlc3Npb25zIGFyZSBqdWRnZWQgYnkgZnJhbWUgcmF0ZSBhbmQgY3Jhc2hlcy4gfFxufCAqKkxhcnBDaXR5IENvbW11bml0eSoqIGFuZCBvdGhlciBsYXJwLWJhc2VkIHJ1bm5lcnMgfCBcdTI2YTBcdWZlMGYgKipFeHBlcmltZW50YWwuKiogVGhlIHR1bmVyIGNhbiBmaW5kIHRoZW0gYW5kIGNoYW5nZSB0aGVpciBzZXR0aW5ncywgYnV0IHRoaXMgaGFzIG9ubHkgYmVlbiB0cmllZCBicmllZmx5IHRvIGNvbmZpcm0gaXQgd29ya3MuIEl0IGhhc24ndCBiZWVuIHRlc3RlZCBpbiByZWd1bGFyIHBsYXksIHNvIHByb2JsZW1zIGFyZSB1bmtub3duLiB8XG5cbj4gWyFXQVJOSU5HXVxuPiBVc2luZyBTYW1taWNoIFR1bmVyIHdpdGggcnVubmVycyBvdGhlciB0aGFuIFZPREtBIGlzICoqYXQgeW91ciBvd24gZGlzY3JldGlvbioqLiBTZXR0aW5ncywgbG9nIGZvcm1hdHMgYW5kIGJlaGF2aW9yIGRpZmZlciBiZXR3ZWVuIHJ1bm5lcnMsIHNvIGFkdmljZSwgQXV0byBwcmVzZXQgZGVjaXNpb25zIGFuZCBwcm9ibGVtIGZpeGVzIG1heSBiZSB3cm9uZyBvciBoYXZlIG5vIGVmZmVjdC4gWW91ciBzZXR0aW5ncyBmaWxlIGlzIHN0aWxsIGJhY2tlZCB1cCBiZWZvcmUgZXZlcnkgY2hhbmdlLlxuXG5UaGUgdHVuZXIgZmluZHMgaW5zdGFsbGVkIHJ1bm5lcnMgYXV0b21hdGljYWxseTsgeW91IGNhbiBzd2l0Y2ggYmV0d2VlbiB0aGVtIGF0IHRoZSB0b3Agb2YgdGhlIHdpbmRvdy5cblxuIyMgUmVxdWlyZW1lbnRzXG5cbi0gV2luZG93cyAxMCBvciAxMVxuLSBbUHl0aG9uXShodHRwczovL3d3dy5weXRob24ub3JnL2Rvd25sb2Fkcy8pIDMuMTAgb3IgbmV3ZXIgKG5vdGhpbmcgZWxzZSB0byBpbnN0YWxsKVxuLSBWT0RLQSBpbnN0YWxsZWQgYW5kIHNldCB1cCAob3RoZXIgcnVubmVycyBhcmUgZXhwZXJpbWVudGFsOyBzZWUgYWJvdmUpXG4tIEEgZ3JhcGhpY3MgY2FyZCBWT0RLQSBzdXBwb3J0cy4gTlZJRElBIFJUWCBjYXJkcyBhcmUgdGVzdGVkIG1vc3QuIEFNRCBhbmQgSW50ZWwgY2FyZHMgd29yaywgYW5kIHRoZWlyIGRyaXZlciB0YWIgaXMgZXhwZXJpbWVudGFsLlxuXG4jIyBJbnN0YWxsYXRpb25cblxuMS4gKipEb3dubG9hZCoqIFtTYW1taWNoLVR1bmVyLnppcF0oaHR0cHM6Ly9naXRodWIuY29tL1NhbW1pY2hWZW5kb3Ivc2FtbWljaC10dW5lci9yZWxlYXNlcy9sYXRlc3QvZG93bmxvYWQvU2FtbWljaC1UdW5lci56aXApLiBUaGlzIGxpbmsgYWx3YXlzIGdpdmVzIHRoZSBuZXdlc3QgdmVyc2lvbi5cbjIuICoqRXh0cmFjdCoqIGl0IHRvIGEgZm9sZGVyIG9mIHlvdXIgY2hvaWNlLCBmb3IgZXhhbXBsZSBgRGVza3RvcFxcU2FtbWljaCBUdW5lcmAuXG4zLiAqKkluc3RhbGwgUHl0aG9uKiogaWYgeW91IGRvbid0IGhhdmUgaXQuIE9wZW4gUG93ZXJTaGVsbCBhbmQgcnVuOlxuICAgYGBgcG93ZXJzaGVsbFxuICAgd2luZ2V0IGluc3RhbGwgUHl0aG9uLlB5dGhvbi4zLjEzXG4gICBgYGBcbjQuICoqUnVuKiogYFN0YXJ0IFNhbW1pY2ggVHVuZXIuYmF0YC4gSWYgV2luZG93cyBzYXlzIHRoZSBwdWJsaXNoZXIgY291bGRuJ3QgYmUgdmVyaWZpZWQsIGNob29zZSAqKlJ1bioqIChvciAqKk1vcmUgaW5mbyBcdTIxOTIgUnVuIGFueXdheSoqKS5cblxuVGhlIHR1bmVyIG9wZW5zIGluIGl0cyBvd24gd2luZG93IGFuZCBvZmZlcnMgYSBzaG9ydCB0b3VyIHRoZSBmaXJzdCB0aW1lLiBUbyBtYWtlIGEgZGVza3RvcCBhbmQgU3RhcnQgbWVudSBzaG9ydGN1dCwgZ28gdG8gKipCYWNrdXBzICYgcHJvZmlsZXMgXHUyMTkyIFNob3J0Y3V0KiouXG5cbiMjIEdldHRpbmcgc3RhcnRlZFxuXG4xLiBQcmVzcyAqKkF1dG8gcHJlc2V0KiogYW5kIGNob29zZSBhbiBhcHByb2FjaC4gWW91ciBjdXJyZW50IHNldHRpbmdzIGFyZSBiYWNrZWQgdXAgZmlyc3QuXG4yLiBQbGF5IGZvciBhdCBsZWFzdCAqKjUgbWludXRlcyoqLlxuMy4gUHJlc3MgKipBdXRvIHByZXNldCoqIGFnYWluLiBUaGUgdHVuZXIganVkZ2VzIHRoZSBzZXNzaW9uIGFuZCBhZGp1c3RzLlxuNC4gSWYgc29tZXRoaW5nIGxvb2tzIHdyb25nLCBvcGVuICoqXHVkODNlXHVkZTdhIFRyb3VibGVzaG9vdGVyKiogaW5zdGVhZCBvZiBndWVzc2luZy5cbjUuIE9uY2UgeW91J3JlIGhhcHB5LCB0aGUgc2V0dXAgaXMgc2F2ZWQgdW5kZXIgKipTdGFibGUgc2V0dGluZ3MqKiBmb3Igc2FmZWtlZXBpbmcuXG5cbkEgcmVhbCBmcmFtZSByYXRlIG9mICoqMzAgZnBzIG9yIG1vcmUqKiAoNjAgc2hvd24gd2l0aCAyeCBmcmFtZSBnZW5lcmF0aW9uKSBpcyB0cmVhdGVkIGFzIHN0YWJsZSBmb3IgdGhlc2UgcnVubmVycy5cblxuIyMgVXBkYXRlc1xuXG5UaGUgdHVuZXIgY2hlY2tzIHRoaXMgcGFnZSBvbmNlIGEgZGF5LiBXaGVuIGEgbmV3IHZlcnNpb24gaXMgb3V0LCBhIGJhbm5lciBzaG93cyB3aGF0J3MgbmV3IGFuZCBhbiAqKlVwZGF0ZSoqIGJ1dHRvbiBpbnN0YWxscyBpdCBhbmQgcmVzdGFydHMuIFlvdXIgc2V0dGluZ3MsIGhpc3RvcnkgYW5kIG5vdGVzIGFyZSBrZXB0LCBhbmQgdGhlIHByZXZpb3VzIHZlcnNpb24gaXMgc2F2ZWQgaW4gY2FzZSB5b3UgbmVlZCBpdC5cblxuRXZlcnkgdXBkYXRlIGlzICoqY3J5cHRvZ3JhcGhpY2FsbHkgc2lnbmVkKiouIFRoZSB0dW5lciB2ZXJpZmllcyB0aGUgc2lnbmF0dXJlIGFuZCB0aGUgZmlsZSBiZWZvcmUgaW5zdGFsbGluZywgYW5kIHJlZnVzZXMgYW55dGhpbmcgdGhhdCB3YXNuJ3QgcHVibGlzaGVkIGJ5IHRoaXMgcHJvamVjdC5cblxuVGhlIGZ1bGwgc291cmNlIGlzIGluIHRoaXMgcmVwb3NpdG9yeTogW2BzYW1taWNoX3R1bmVyLnB5YF0oc2FtbWljaF90dW5lci5weSkgaXMgdGhlIHNhbWUgZmlsZSB0aGUgcmVsZWFzZSB6aXAgY29udGFpbnMuXG5cbiMjIFByaXZhY3lcblxuLSBFdmVyeXRoaW5nIHN0YXlzIG9uIHlvdXIgUEM6IHlvdXIgc2V0dGluZ3MsIHNlc3Npb24gaGlzdG9yeSwgbm90ZXMgYW5kIGJhY2t1cHMuXG4tIFRoZSB0dW5lciBjb250YWlucyBub3RoaW5nIHRoYXQgaWRlbnRpZmllcyB5b3UsIGFuZCBvbiBzY3JlZW4geW91ciB1c2VyIGZvbGRlciBpcyBzaG93biBhcyBgfmAuXG4tIEl0IG9ubHkgZ29lcyBvbmxpbmUgdG8gcmVhZCBwdWJsaWMgR2l0SHViIHBhZ2VzOiB0aGlzIHBhZ2UgZm9yIHR1bmVyIHVwZGF0ZXMsIGFuZCBWT0RLQSdzIHB1YmxpYyByZXBvc2l0b3J5IGZvciBpdHMgcmVsZWFzZSBub3Rlcywgc2V0dGluZ3MgbGlzdCBhbmQgdmlkZW8gbWVtb3J5IG1vZGVsLiBOb25lIG9mIHRoZXNlIHJlcXVlc3RzIHNlbmQgYW55dGhpbmcgYWJvdXQgeW91IG9yIHlvdXIgUEMuXG4tICoqU2hhcmUgcmVwb3J0Kiogc2VuZHMgbm90aGluZyBieSBpdHNlbGYuIEl0IG9wZW5zIGEgcHJlLWZpbGxlZCBHaXRIdWIgaXNzdWUgdGhhdCB5b3UgY2FuIHJlYWQgYW5kIGVkaXQgYmVmb3JlIHBvc3RpbmcuXG4tIEl0IHJ1bnMgYXMgYSBzbWFsbCBsb2NhbCB3ZWIgcGFnZSBpbiBpdHMgb3duIHdpbmRvdywgcmVhY2hhYmxlIG9ubHkgZnJvbSB5b3VyIG93biBQQy5cblxuIyMgS25vd24gbGltaXRhdGlvbnNcblxuLSAqKlN0aWxsIGluIHByb2dyZXNzOioqIHN1Z2dlc3Rpb25zIGFyZSBlZHVjYXRlZCBndWVzc2VzIHRoYXQgaW1wcm92ZSB3aXRoIGVhY2ggc2Vzc2lvbi4gU29tZSBzZXR0aW5ncyBzdGlsbCBuZWVkIGEgbWFudWFsIHRvdWNoLCBwYXJ0aWN1bGFybHkgYWZ0ZXIgYSBydW5uZXIgdXBkYXRlIGNoYW5nZXMgaG93IHRoZXkgYmVoYXZlLlxuLSAqKk90aGVyIHJ1bm5lcnMgYXJlIHVudGVzdGVkOioqIG9ubHkgVk9ES0EgaXMgZnVsbHkgc3VwcG9ydGVkLiBPdGhlciBydW5uZXJzIGhhdmUgaGFkIGJyaWVmIHRyaWFscyBvbmx5LCBzbyBpc3N1ZXMgd2l0aCB0aGVtIGFyZSB1bmtub3duLlxuLSAqKk5ldyBWT0RLQSBzZXR0aW5nczoqKiB0aGUgdXBkYXRlIGNoZWNrIGZpbmRzIG5ldyBzZXR0aW5ncyBhbmQgcHV0cyB0aGVtIG9uIHRoZSBUdW5lIHRhYiwgYnV0IEF1dG8gbGVhdmVzIHRoZW0gYWxvbmUgdW50aWwgdGhlIHR1bmVyIGlzIHVwZGF0ZWQgdG8gdW5kZXJzdGFuZCB0aGVtLlxuLSAqKlZpZGVvIG1lbW9yeSBlc3RpbWF0ZXMgcnVuIGxvdzoqKiBWT0RLQSdzIG1vZGVsIGNvdW50cyBvbmx5IHRoZSBiaWcgZmVhdHVyZXMgKHJlc29sdXRpb24sIHVwc2NhbGVyLCBSYXkgUmVjb25zdHJ1Y3Rpb24sIGZyYW1lIGdlbmVyYXRpb24pLCBub3Qgc2hhZG93cywgcmVmbGVjdGlvbnMgb3Igc3RyZWFtaW5nLiBSZWFsIHNlc3Npb25zIG9mdGVuIHVzZSBtb3JlLCB3aGljaCBpcyB3aHkgdGhlIHR1bmVyIHNob3dzIGJvdGguXG4tICoqQU1EIGFuZCBJbnRlbCBkcml2ZXIgc2V0dGluZ3MgYXJlIGV4cGVyaW1lbnRhbDoqKiB0aGV5IHdlcmUgYnVpbHQgZnJvbSB0aGUgdmVuZG9ycycgb2ZmaWNpYWwgZG9jdW1lbnRhdGlvbiwgbm90IHRlc3RlZCBvbiBldmVyeSBjYXJkLiBDaGVjayB5b3VyIGRyaXZlciBhcHAgYWZ0ZXIgdGhlIGdhbWUgY2xvc2VzLlxuLSAqKkRyaXZlciB0ZXh0dXJlIG92ZXJyaWRlcyoqIGRvbid0IGFsd2F5cyB0YWtlIGVmZmVjdCBpbiBEaXJlY3RYIDEyIGdhbWVzLCBhbmQgdGhlIHJ1bm5lcnMgcmVuZGVyIHRocm91Z2ggRGlyZWN0WCAxMi4gQ29tcGFyZSBiZWZvcmUgYW5kIGFmdGVyLlxuLSAqKk9sZGVyIEdQVXM6KiogY2FyZHMgd2l0aG91dCBoYXJkd2FyZSByYXkgdHJhY2luZyBvciBtZXNoIHNoYWRlcnMgKHN1Y2ggYXMgdGhlIEdUWCAxMCBzZXJpZXMpIGFyZSBiZWxvdyB3aGF0IHRoZSBydW5uZXJzIG5lZWQuXG4tICoqMTYgR0Igb2Ygc3lzdGVtIFJBTSBpcyB0aWdodDoqKiB0aGUgZ2FtZSBhbG9uZSBjYW4gdXNlIDE1IEdCIG9yIG1vcmUuIENsb3NlIG90aGVyIGFwcHMgYW5kIGtlZXAgV2luZG93cycgcGFnZSBmaWxlIG9uLlxuXG4jIyBEaXNjbGFpbWVyXG5cblNhbW1pY2ggVHVuZXIgaXMgYW4gdW5vZmZpY2lhbCwgZmFuLW1hZGUgdG9vbC4gSXQgaXMgbm90IGFmZmlsaWF0ZWQgd2l0aCBvciBlbmRvcnNlZCBieSBSb2Nrc3RhciBHYW1lcywgVGFrZS1Ud28gSW50ZXJhY3RpdmUsIE5WSURJQSwgQU1ELCBJbnRlbCwgb3IgdGhlIFZPREtBIG9yIExhcnBDaXR5IHByb2plY3RzLiBJdCBvbmx5IGNoYW5nZXMgdGhlIHJ1bm5lcnMnIG93biBzZXR0aW5ncyBmaWxlcyBhbmQgeW91ciBncmFwaGljcyBkcml2ZXIgc2V0dGluZ3MsIGFuZCBpdCBiYWNrcyB1cCB0aGUgc2V0dGluZ3MgZmlsZSBiZWZvcmUgZXZlcnkgY2hhbmdlLiBVc2UgaXQgYXQgeW91ciBvd24gcmlzay5cbiIsICIuZ2l0aHViL0lTU1VFX1RFTVBMQVRFL3Byb2JsZW0ueW1sIjogIm5hbWU6IFByb2JsZW0gcmVwb3J0XG5kZXNjcmlwdGlvbjogU29tZXRoaW5nIGxvb2tlZCB3cm9uZywgcmFuIGJhZGx5IG9yIGNyYXNoZWRcbnRpdGxlOiBcIlJlcG9ydDogXCJcbmJvZHk6XG4gIC0gdHlwZTogbWFya2Rvd25cbiAgICBhdHRyaWJ1dGVzOlxuICAgICAgdmFsdWU6IHxcbiAgICAgICAgVGhhbmtzIGZvciBoZWxwaW5nIGltcHJvdmUgU2FtbWljaCBUdW5lciFcbiAgICAgICAgKipUaXA6KiogdGhlIHR1bmVyIGNhbiBmaWxsIHRoaXMgaW4gZm9yIHlvdS4gSW4gdGhlIHR1bmVyLCBvcGVuICoqXHVkODNlXHVkZTdhIFRyb3VibGVzaG9vdGVyKiogKG9yICoqU2Vzc2lvbnMgJiBjcmFzaGVzKiopIGFuZCBjbGljayAqKlx1ZDgzZFx1ZGNlNCBTaGFyZSByZXBvcnQqKi5cbiAgLSB0eXBlOiBkcm9wZG93blxuICAgIGlkOiBydW5uZXJcbiAgICBhdHRyaWJ1dGVzOlxuICAgICAgbGFiZWw6IFJ1bm5lclxuICAgICAgb3B0aW9uczpcbiAgICAgICAgLSBWT0RLQVxuICAgICAgICAtIExhcnBDaXR5IChleHBlcmltZW50YWwpXG4gICAgICAgIC0gT3RoZXIgcnVubmVyIChleHBlcmltZW50YWwpXG4gICAgdmFsaWRhdGlvbnM6XG4gICAgICByZXF1aXJlZDogdHJ1ZVxuICAtIHR5cGU6IGlucHV0XG4gICAgaWQ6IHZlcnNpb25zXG4gICAgYXR0cmlidXRlczpcbiAgICAgIGxhYmVsOiBWZXJzaW9uc1xuICAgICAgZGVzY3JpcHRpb246IFRoZSBTYW1taWNoIFR1bmVyIHZlcnNpb24gKHRvcCBsZWZ0IG9mIHRoZSB3aW5kb3cpIGFuZCB5b3VyIHJ1bm5lcidzIHZlcnNpb24uXG4gICAgICBwbGFjZWhvbGRlcjogXCJUdW5lciB2Mi4yNy4xLCBWT0RLQSAwLjguMVwiXG4gICAgdmFsaWRhdGlvbnM6XG4gICAgICByZXF1aXJlZDogdHJ1ZVxuICAtIHR5cGU6IGlucHV0XG4gICAgaWQ6IGhhcmR3YXJlXG4gICAgYXR0cmlidXRlczpcbiAgICAgIGxhYmVsOiBHcmFwaGljcyBjYXJkLCBDUFUgYW5kIFJBTVxuICAgICAgcGxhY2Vob2xkZXI6IFwiUlRYIDQwNzAgVGkgMTIgR0IsIFJ5emVuIDcgNTgwMFgzRCwgMzIgR0JcIlxuICAtIHR5cGU6IGNoZWNrYm94ZXNcbiAgICBpZDogcHJvYmxlbXNcbiAgICBhdHRyaWJ1dGVzOlxuICAgICAgbGFiZWw6IFdoYXQgZGlkIHlvdSBzZWU/XG4gICAgICBvcHRpb25zOlxuICAgICAgICAtIGxhYmVsOiBDcmFzaCBvciBmcmVlemVcbiAgICAgICAgLSBsYWJlbDogTG93IGZyYW1lIHJhdGUgb3Igc3R1dHRlclxuICAgICAgICAtIGxhYmVsOiBCbG9ja3kgb3IgcGl4ZWxhdGVkIHNoYWRvd3MsIG9yIGJsYWNrIHNxdWFyZXNcbiAgICAgICAgLSBsYWJlbDogRmxpY2tlcmluZyBsaWdodHMsIHNoYWRvd3Mgb3IgY2FyIHdpbmRvd3NcbiAgICAgICAgLSBsYWJlbDogVGhpbmdzIHBvcHBpbmcgaW4gYW5kIG91dFxuICAgICAgICAtIGxhYmVsOiBTaGltbWVyaW5nIHRyZWVzIG9yIGZvbGlhZ2VcbiAgICAgICAgLSBsYWJlbDogT3V0IG9mIHZpZGVvIG1lbW9yeVxuICAgICAgICAtIGxhYmVsOiBHaG9zdGluZywgc21lYXJpbmcgb3IgdHJhaWxzXG4gICAgICAgIC0gbGFiZWw6IFNvbWV0aGluZyBlbHNlXG4gIC0gdHlwZTogdGV4dGFyZWFcbiAgICBpZDogd2hhdFxuICAgIGF0dHJpYnV0ZXM6XG4gICAgICBsYWJlbDogV2hhdCBoYXBwZW5lZD9cbiAgICAgIGRlc2NyaXB0aW9uOiBXaGVyZSB5b3Ugd2VyZSwgd2hhdCBpdCBsb29rZWQgbGlrZSwgYW5kIHdoYXQgeW91IGNoYW5nZWQgYmVmb3JlIGl0IHN0YXJ0ZWQuIFNjcmVlbnNob3RzIGhlbHAgYSBsb3QuXG4gICAgdmFsaWRhdGlvbnM6XG4gICAgICByZXF1aXJlZDogdHJ1ZVxuICAtIHR5cGU6IHRleHRhcmVhXG4gICAgaWQ6IHRyaWVkXG4gICAgYXR0cmlidXRlczpcbiAgICAgIGxhYmVsOiBXaGF0IGRpZCB5b3UgdHJ5LCBhbmQgZGlkIGl0IGhlbHA/XG4gICAgICBwbGFjZWhvbGRlcjogXCJTZXQgcmF5LXRyYWNlZCBsYW1wIHNoYWRvd3MgYmFjayB0byBkZWZhdWx0OiBmaXhlZCBpdC5cIlxuIn0="   # the repo's README and issue form, bundled by build.py so Publish keeps them current
+REPO_FILES_B64 = "eyJSRUFETUUubWQiOiAiPGRpdiBhbGlnbj1cImNlbnRlclwiPlxuXG4jIFx1ZDgzZVx1ZGQ2YSBTYW1taWNoIFR1bmVyXG5cbioqQSBncmFwaGljcyB0dW5pbmcgY29tcGFuaW9uIGZvciB0aGUgVk9ES0EgYW5kIExhcnAgTW9yZSBCZXR0ZXIgR1RBIFZJIHJ1bm5lcnMgb24gV2luZG93cyoqXG5cbiFbUGxhdGZvcm1dKGh0dHBzOi8vaW1nLnNoaWVsZHMuaW8vYmFkZ2UvcGxhdGZvcm0tV2luZG93cyUyMDEwJTIwJTdDJTIwMTEtMDA3OEQ2KVxuIVtQeXRob25dKGh0dHBzOi8vaW1nLnNoaWVsZHMuaW8vYmFkZ2UvcHl0aG9uLTMuMTAlMkItMzc3NkFCKVxuIVtWT0RLQV0oaHR0cHM6Ly9pbWcuc2hpZWxkcy5pby9iYWRnZS9WT0RLQS0wLjkuMS04QTJCRTIpXG4hW1N0YXR1c10oaHR0cHM6Ly9pbWcuc2hpZWxkcy5pby9iYWRnZS9zdGF0dXMtd29yayUyMGluJTIwcHJvZ3Jlc3Mtb3JhbmdlKVxuIVtVcGRhdGVzXShodHRwczovL2ltZy5zaGllbGRzLmlvL2JhZGdlL3VwZGF0ZXMtc2lnbmVkLXN1Y2Nlc3MpXG5cblsqKlx1MmIwNyBEb3dubG9hZCB0aGUgbGF0ZXN0IHZlcnNpb24qKl0oaHR0cHM6Ly9naXRodWIuY29tL1NhbW1pY2hWZW5kb3Ivc2FtbWljaC10dW5lci9yZWxlYXNlcy9sYXRlc3QvZG93bmxvYWQvU2FtbWljaC1UdW5lci56aXApIFx1MDBiNyBbUmVsZWFzZSBub3Rlc10oaHR0cHM6Ly9naXRodWIuY29tL1NhbW1pY2hWZW5kb3Ivc2FtbWljaC10dW5lci9yZWxlYXNlcykgXHUwMGI3IFtSZXBvcnQgYW4gaXNzdWVdKGh0dHBzOi8vZ2l0aHViLmNvbS9TYW1taWNoVmVuZG9yL3NhbW1pY2gtdHVuZXIvaXNzdWVzKVxuXG48L2Rpdj5cblxuLS0tXG5cbj4gWyFOT1RFXVxuPiAqKlNhbW1pY2ggVHVuZXIgaXMgYSB3b3JrIGluIHByb2dyZXNzLioqIFRoZSBydW5uZXJzIGl0IHN1cHBvcnRzIGNoYW5nZSBvZnRlbiwgYW5kIGV2ZXJ5IFBDIGlzIGRpZmZlcmVudC4gVGhlIHR1bmVyIGdldHMgbW9zdCBzZXR1cHMgdG8gYSBnb29kIHBsYWNlIG9uIGl0cyBvd24sIGJ1dCBleHBlY3QgdG8gbWFrZSBhbiBvY2Nhc2lvbmFsIG1hbnVhbCBhZGp1c3RtZW50LCBlc3BlY2lhbGx5IHJpZ2h0IGFmdGVyIGEgcnVubmVyIHVwZGF0ZS4gRmVlZGJhY2sgYW5kIGJ1ZyByZXBvcnRzIGFyZSB3ZWxjb21lLlxuXG4jIyBXaGF0IGl0IGRvZXNcblxuVk9ES0EncyBsYXVuY2hlciBwaWNrcyBnb29kIHN0YXJ0aW5nIHNldHRpbmdzLiBTYW1taWNoIFR1bmVyIGlzIGZvciB3aGF0IGNvbWVzIGFmdGVyOiB3aGVuIHRoZSBnYW1lIHN0dXR0ZXJzLCBjcmFzaGVzIG9yIGxvb2tzIHdyb25nLCBhbmQgeW91IHdhbnQgdG8ga25vdyB3aGljaCBzZXR0aW5nIGlzIHRvIGJsYW1lLlxuXG5JdCByZWFkcyB5b3VyIGhhcmR3YXJlLCBWT0RLQSdzIHNldHRpbmdzIGZpbGUgYW5kIFZPREtBJ3Mgb3duIHNlc3Npb24gbG9ncy4gSXQgZXhwbGFpbnMgd2hhdCBlYWNoIHNldHRpbmcgZG9lcyBhbmQgd2hhdCBpdCBjYW4gYnJlYWssIGp1ZGdlcyBob3cgeW91ciBzZXNzaW9ucyBhY3R1YWxseSByYW4sIHN1Z2dlc3RzIGZpeGVzIG9uZSBjaGFuZ2UgYXQgYSB0aW1lLCBhbmQga2VlcHMgYSB3YXkgYmFjayB0byBhIHNldHVwIHRoYXQgd29ya2VkLlxuXG4jIyBGZWF0dXJlc1xuXG4jIyMgVHVuaW5nXG4tICoqRXZlcnkgc2V0dGluZywgZXhwbGFpbmVkOioqIGFsbCBvZiBWT0RLQSdzIHNldHRpbmdzLCBpbmNsdWRpbmcgdGhlIHVudGVzdGVkIG9uZXMgaXRzIGxhdW5jaGVyIGRvZXNuJ3Qgc2hvdywgd2l0aCBwbGFpbi1sYW5ndWFnZSBkZXNjcmlwdGlvbnMsIHdoZW4gZWFjaCBjaGFuZ2UgdGFrZXMgZWZmZWN0LCBhbmQgd2FybmluZ3MgZm9yIHZhbHVlcyB0aGF0IGNyYXNoLCBsb29rIHdyb25nLCBuZWVkIGEgbWlzc2luZyBkb3dubG9hZCBvciBkbyBub3RoaW5nIG9uIHlvdXIgY2FyZC5cbi0gKipBdXRvIHByZXNldDoqKiBzY2FucyB5b3VyIEdQVSwgQ1BVIGFuZCBSQU0sIHRoZW4gdHVuZXMgb3ZlciBhIGZldyBwbGF5IHNlc3Npb25zLiAqQ2xpbWIgdXAqIHJhaXNlcyBxdWFsaXR5IG9uZSBzdGVwIGF0IGEgdGltZTsgKlN0YXJ0IGF0IG1heCogYmVnaW5zIGhpZ2ggYW5kIGJhY2tzIG9mZiB3aGF0ZXZlciBjYXVzZXMgdHJvdWJsZS4gU2V0dGluZ3MgeW91IG1hcmsgKmtlZXAgYXMgaXMqIGFyZSBuZXZlciB0b3VjaGVkLlxuLSAqKkxlYXJucyBmcm9tIHlvdXIgc2Vzc2lvbnM6KioganVkZ2VzIGVhY2ggc2Vzc2lvbiBmcm9tIFZPREtBJ3MgbG9ncyAoZnJhbWUgcmF0ZSwgdmlkZW8gbWVtb3J5LCBzeXN0ZW0gUkFNLCBzdHV0dGVyLCBjcmFzaGVzKSBhbmQgdGVsbHMgQ1BVLXNpZGUgc3R1dHRlciBmcm9tIEdQVS1zaWRlIHN0dXR0ZXIsIHNvIGl0IGxvd2VycyB0aGUgcmlnaHQgc2V0dGluZ3MuXG4tICoqXHVkODNjXHVkZmFmIEZyYW1lIHJhdGUgdGFyZ2V0OioqIHBpY2sgdGhlIHJlYWwgZnBzIHlvdSB3YW50LiBBdXRvIHR1bmVzIHRvd2FyZCBpdCAoaW5jbHVkaW5nIHRoZSBmcmFtZSByYXRlIGNhcCBpdCBuZWVkcyksIGFuZCB0aGUgVHVuZSB0YWIgbGlzdHMgdGhlIGNoYW5nZXMgbW9zdCBsaWtlbHkgdG8gZ2V0IHlvdSB0aGVyZSwgYmlnZ2VzdCBmaXJzdCwgd2l0aCBvbmUtY2xpY2sgYXBwbHkuXG4tICoqRExTUyBtb2RlIGFuZCBmcmFtZSBnZW46KiogcGljayB5b3VyIG93biBtb2RlIChOYXRpdmUsIFF1YWxpdHkgYW5kIHNvIG9uKSBhbmQgbXVsdGlwbGllciBpbiB0aGUgdG9vbGJhciwgYW5kIGV2ZXJ5dGhpbmcgZWxzZSBpcyB0dW5lZCBhcm91bmQgaXQuXG4tICoqXHVkODNkXHVkY2JlIFNhdmVzKio6IGZpbmQgZWFjaCBsYXVuY2hlcidzIHNhdmUgZm9sZGVyLCBhbmQgY29weSB5b3VyIHByb2dyZXNzIGJldHdlZW4gbGF1bmNoZXJzIHdpdGggYm90aCBzaWRlcyBiYWNrZWQgdXAgZmlyc3QgYW5kIG9uZS1jbGljayB1bmRvLlxuLSAqKlZpZGVvIG1lbW9yeSBlc3RpbWF0ZToqKiB1c2VzIFZPREtBJ3Mgb3duIG1vZGVsLCB0aGUgc2FtZSBvbmUgaXRzIGxhdW5jaGVyIHNob3dzLCB1cGRhdGVkIGxpdmUgYXMgeW91IGNoYW5nZSBzZXR0aW5ncy4gTmV4dCB0byBpdCBpcyB3aGF0IHlvdXIgbGFzdCBzZXNzaW9uIHJlYWxseSB1c2VkLCBiZWNhdXNlIHRoZSBtZWFzdXJlbWVudCBiZWF0cyBhbnkgZXN0aW1hdGUuXG4tICoqU3RhYmxlIHNuYXBzaG90czoqKiByZW1lbWJlcnMgc2V0dXBzIHRoYXQgcmFuIHdlbGwgYW5kIHJlc3RvcmVzIG9uZSBpbiBhIGNsaWNrLlxuXG4jIyMgRml4aW5nIHByb2JsZW1zXG4tICoqXHVkODNlXHVkZTdhIFRyb3VibGVzaG9vdGVyOioqIHBpY2sgd2hhdCB5b3Ugc2F3LCBzdWNoIGFzIGJsb2NreSBzaGFkb3dzLCBzaGltbWVyaW5nIHRyZWVzLCBmbGlja2VyaW5nIGNhciB3aW5kb3dzLCBnaG9zdGluZywgcG9wLWluLCBvdXQgb2YgdmlkZW8gbWVtb3J5LCBzdHV0dGVyIG9yIGNyYXNoZXMuIFRoZSB0dW5lciBzdWdnZXN0cyB0aGUgbW9zdCBsaWtlbHkgc2V0dGluZyB0byBjaGFuZ2U7IGNob29zZSBob3cgZmFyIHRvIGxvd2VyIGl0LiBBZnRlciB5b3VyIG5leHQgc2Vzc2lvbiBpdCBhc2tzIHdoZXRoZXIgaXQgaGVscGVkLCBrZWVwcyB3aGF0IHdvcmtlZCBhbmQgdW5kb2VzIHdoYXQgZGlkbid0LlxuLSAqKkNvbmZpcm1lZCBmaXhlcyBzdGljazoqKiBBdXRvIG5ldmVyIHVuZG9lcyBhIGZpeCB5b3UgY29uZmlybWVkLCBhbmQgdGhlIHR1bmVyIHdhcm5zIHlvdSBpZiBvbmUgZ2V0cyBjaGFuZ2VkIGJhY2suXG4tICoqTGl2ZSBzZXNzaW9uIHZpZXc6KiogcmVhbC10aW1lIGZyYW1lIHJhdGUsIHZpZGVvIG1lbW9yeSBhbmQgaGl0Y2hlcyB3aGlsZSB5b3UgcGxheSwgcGx1cyBWT0RLQSdzIG93biBwZXJmb3JtYW5jZSB3YXJuaW5ncy5cbi0gKipDb21wYXJlIHNlc3Npb25zOioqIHRpY2sgdHdvIHNlc3Npb25zIHRvIHNlZSBzaWRlIGJ5IHNpZGUgd2hhdCBjaGFuZ2VkIGFuZCBob3cgaXQgcmFuLlxuLSAqKlx1ZDgzZFx1ZGNlNCBTaGFyZSByZXBvcnQ6KiogdHVybnMgeW91ciBzZXNzaW9ucywgY3Jhc2hlcyBhbmQgZml4ZXMgaW50byBhIHJlYWR5LXRvLXBvc3QgR2l0SHViIGlzc3VlLCB3aXRoIG5vdGhpbmcgdGhhdCBpZGVudGlmaWVzIHlvdS5cblxuIyMjIEtlZXBpbmcgdXAgd2l0aCBWT0RLQVxuLSAqKlVwZGF0ZSBjaGVjazoqKiB3aGVuIFZPREtBIHVwZGF0ZXMsIHRoZSB0dW5lciByZWFkcyBpdHMgc291cmNlIHRvIGZpbmQgbmV3LCBjaGFuZ2VkIG9yIHJlbW92ZWQgc2V0dGluZ3MgYW5kIGNoZWNrcyB0aGF0IHlvdXIgZmlyc3Qgc2Vzc2lvbiBvbiB0aGUgbmV3IHZlcnNpb24gY2FuIGJlIHJlYWQuXG4tICoqVXBkYXRlIG5vdGVzIGluIHBsYWluIHdvcmRzOioqIFZPREtBJ3MgcmVsZWFzZSBub3RlcyBzdW1tYXJpemVkLCB3aXRoIHNldHRpbmdzIHdvcnRoIHJldmlzaXRpbmcgYmVjYXVzZSBvZiB0aGUgdXBkYXRlLlxuXG4jIyMgQ29udmVuaWVuY2Vcbi0gKipHcmFwaGljcyBkcml2ZXIgc2V0dGluZ3M6KipcbiAgLSAqKk5WSURJQToqKiBhbmlzb3Ryb3BpYyBmaWx0ZXJpbmcsIHRleHR1cmUgZmlsdGVyaW5nIHF1YWxpdHksIHBvd2VyIG1vZGUgYW5kIG1vcmUsIGFwcGxpZWQgb25seSB0byB0aGUgZ2FtZSdzIHByb2ZpbGUgYW5kIGZ1bGx5IHJldmVyc2libGUuXG4gIC0gKipBTUQgYW5kIEludGVsIChleHBlcmltZW50YWwpOioqIEFudGktTGFnLCBDaGlsbCwgc2hhcnBlbmluZyBhbmQgc2ltaWxhci4gQU1EIHNldHRpbmdzIGFwcGx5IHRvIGFsbCBnYW1lcywgc28gdGhlIHR1bmVyIGFza3MgZmlyc3QsIHNob3dzIHlvdXIgcHJldmlvdXMgdmFsdWVzLCBhbmQgcHV0cyB0aGVtIGJhY2sgd2hlbiBWT0RLQSBjbG9zZXMuXG4tICoqXHVkODNkXHVkY2NiIFNldHRpbmdzIGNvZGVzOioqIGNvcHkgeW91ciB3aG9sZSBzZXR1cCBhcyBhIHNob3J0IGNvZGUgYW5kIHBhc3RlIG9uZSBmcm9tIGEgZnJpZW5kLlxuLSAqKk9wZW4gYW5kIGNsb3NlIFZPREtBKiogZnJvbSB0aGUgdHVuZXIsIHdpdGggcHJvbXB0cyBzbyB0aGUgbGF1bmNoZXIgbmV2ZXIgb3ZlcndyaXRlcyB5b3VyIGNoYW5nZXMuXG4tICoqQmFja3VwcyBiZWZvcmUgZXZlcnkgY2hhbmdlKiosIG5hbWVkIHByb2ZpbGVzLCBhbmQgYSBmdWxsIGNoYW5nZSBoaXN0b3J5LlxuLSAqKkd1aWRlZCB0b3VycyoqIGZvciBldmVyeSB0YWIsIGFuZCBhIHNob3J0IHRvdXIgb2Ygd2hhdCdzIG5ldyBhZnRlciBlYWNoIHVwZGF0ZS5cblxuIyMgU3VwcG9ydGVkIHJ1bm5lcnNcblxuU2FtbWljaCBUdW5lciB3YXMgZGVzaWduZWQgYXJvdW5kICoqVk9ES0EqKiwgYW5kIFZPREtBIGlzIHdoZXJlIGl0IHdvcmtzIGJlc3QuIEV2ZXJ5IGZlYXR1cmUgaXMgYnVpbHQgYW5kIHRlc3RlZCBhZ2FpbnN0IGl0LlxuXG58IFJ1bm5lciB8IFN0YXR1cyB8XG58LS0tfC0tLXxcbnwgKipWT0RLQSoqIDAuOC54IHwgXHUyNzA1ICoqRnVsbHkgc3VwcG9ydGVkLioqIFRoZSBmb2N1cyBvZiB0aGUgcHJvamVjdDogZXZlcnkgZmVhdHVyZSBhYm92ZS4gfFxufCAqKkxhcnAgTW9yZSBCZXR0ZXIqKiAwLjgueCB8IFx1ZDgzZVx1ZGRlYSAqKk5ldy4qKiBTZXR0aW5ncyAoYWxsIG9mIGBsbWIudG9tbGApLCBsYXVuY2hlciwgc2Vzc2lvbiBoaXN0b3J5LCBBdXRvLCB0aGUgVHJvdWJsZXNob290ZXIgYW5kIHRoZSBmcmFtZSByYXRlIHRhcmdldC4gSXRzIGxvZ3MgZG9uJ3QgaW5jbHVkZSB2aWRlbyBtZW1vcnkgb3Igc3R1dHRlciBkZXRhaWxzLCBzbyBzZXNzaW9ucyBhcmUganVkZ2VkIGJ5IGZyYW1lIHJhdGUgYW5kIGNyYXNoZXMuIHxcbnwgKipMYXJwQ2l0eSBDb21tdW5pdHkqKiBhbmQgb3RoZXIgbGFycC1iYXNlZCBydW5uZXJzIHwgXHUyNmEwXHVmZTBmICoqRXhwZXJpbWVudGFsLioqIFRoZSB0dW5lciBjYW4gZmluZCB0aGVtIGFuZCBjaGFuZ2UgdGhlaXIgc2V0dGluZ3MsIGJ1dCB0aGlzIGhhcyBvbmx5IGJlZW4gdHJpZWQgYnJpZWZseSB0byBjb25maXJtIGl0IHdvcmtzLiBJdCBoYXNuJ3QgYmVlbiB0ZXN0ZWQgaW4gcmVndWxhciBwbGF5LCBzbyBwcm9ibGVtcyBhcmUgdW5rbm93bi4gfFxuXG4+IFshV0FSTklOR11cbj4gVXNpbmcgU2FtbWljaCBUdW5lciB3aXRoIHJ1bm5lcnMgb3RoZXIgdGhhbiBWT0RLQSBpcyAqKmF0IHlvdXIgb3duIGRpc2NyZXRpb24qKi4gU2V0dGluZ3MsIGxvZyBmb3JtYXRzIGFuZCBiZWhhdmlvciBkaWZmZXIgYmV0d2VlbiBydW5uZXJzLCBzbyBhZHZpY2UsIEF1dG8gcHJlc2V0IGRlY2lzaW9ucyBhbmQgcHJvYmxlbSBmaXhlcyBtYXkgYmUgd3Jvbmcgb3IgaGF2ZSBubyBlZmZlY3QuIFlvdXIgc2V0dGluZ3MgZmlsZSBpcyBzdGlsbCBiYWNrZWQgdXAgYmVmb3JlIGV2ZXJ5IGNoYW5nZS5cblxuVGhlIHR1bmVyIGZpbmRzIGluc3RhbGxlZCBydW5uZXJzIGF1dG9tYXRpY2FsbHk7IHlvdSBjYW4gc3dpdGNoIGJldHdlZW4gdGhlbSBhdCB0aGUgdG9wIG9mIHRoZSB3aW5kb3cuXG5cbiMjIFJlcXVpcmVtZW50c1xuXG4tIFdpbmRvd3MgMTAgb3IgMTFcbi0gW1B5dGhvbl0oaHR0cHM6Ly93d3cucHl0aG9uLm9yZy9kb3dubG9hZHMvKSAzLjEwIG9yIG5ld2VyIChub3RoaW5nIGVsc2UgdG8gaW5zdGFsbClcbi0gVk9ES0EgaW5zdGFsbGVkIGFuZCBzZXQgdXAgKG90aGVyIHJ1bm5lcnMgYXJlIGV4cGVyaW1lbnRhbDsgc2VlIGFib3ZlKVxuLSBBIGdyYXBoaWNzIGNhcmQgVk9ES0Egc3VwcG9ydHMuIE5WSURJQSBSVFggY2FyZHMgYXJlIHRlc3RlZCBtb3N0LiBBTUQgYW5kIEludGVsIGNhcmRzIHdvcmssIGFuZCB0aGVpciBkcml2ZXIgdGFiIGlzIGV4cGVyaW1lbnRhbC5cblxuIyMgSW5zdGFsbGF0aW9uXG5cbjEuICoqRG93bmxvYWQqKiBbU2FtbWljaC1UdW5lci56aXBdKGh0dHBzOi8vZ2l0aHViLmNvbS9TYW1taWNoVmVuZG9yL3NhbW1pY2gtdHVuZXIvcmVsZWFzZXMvbGF0ZXN0L2Rvd25sb2FkL1NhbW1pY2gtVHVuZXIuemlwKS4gVGhpcyBsaW5rIGFsd2F5cyBnaXZlcyB0aGUgbmV3ZXN0IHZlcnNpb24uXG4yLiAqKkV4dHJhY3QqKiBpdCB0byBhIGZvbGRlciBvZiB5b3VyIGNob2ljZSwgZm9yIGV4YW1wbGUgYERlc2t0b3BcXFNhbW1pY2ggVHVuZXJgLlxuMy4gKipJbnN0YWxsIFB5dGhvbioqIGlmIHlvdSBkb24ndCBoYXZlIGl0LiBPcGVuIFBvd2VyU2hlbGwgYW5kIHJ1bjpcbiAgIGBgYHBvd2Vyc2hlbGxcbiAgIHdpbmdldCBpbnN0YWxsIFB5dGhvbi5QeXRob24uMy4xM1xuICAgYGBgXG40LiAqKlJ1bioqIGBTdGFydCBTYW1taWNoIFR1bmVyLmJhdGAuIElmIFdpbmRvd3Mgc2F5cyB0aGUgcHVibGlzaGVyIGNvdWxkbid0IGJlIHZlcmlmaWVkLCBjaG9vc2UgKipSdW4qKiAob3IgKipNb3JlIGluZm8gXHUyMTkyIFJ1biBhbnl3YXkqKikuXG5cblRoZSB0dW5lciBvcGVucyBpbiBpdHMgb3duIHdpbmRvdyBhbmQgb2ZmZXJzIGEgc2hvcnQgdG91ciB0aGUgZmlyc3QgdGltZS4gVG8gbWFrZSBhIGRlc2t0b3AgYW5kIFN0YXJ0IG1lbnUgc2hvcnRjdXQsIGdvIHRvICoqQmFja3VwcyAmIHByb2ZpbGVzIFx1MjE5MiBTaG9ydGN1dCoqLlxuXG4jIyBHZXR0aW5nIHN0YXJ0ZWRcblxuMS4gUHJlc3MgKipBdXRvIHByZXNldCoqIGFuZCBjaG9vc2UgYW4gYXBwcm9hY2guIFlvdXIgY3VycmVudCBzZXR0aW5ncyBhcmUgYmFja2VkIHVwIGZpcnN0LlxuMi4gUGxheSBmb3IgYXQgbGVhc3QgKio1IG1pbnV0ZXMqKi5cbjMuIFByZXNzICoqQXV0byBwcmVzZXQqKiBhZ2Fpbi4gVGhlIHR1bmVyIGp1ZGdlcyB0aGUgc2Vzc2lvbiBhbmQgYWRqdXN0cy5cbjQuIElmIHNvbWV0aGluZyBsb29rcyB3cm9uZywgb3BlbiAqKlx1ZDgzZVx1ZGU3YSBUcm91Ymxlc2hvb3RlcioqIGluc3RlYWQgb2YgZ3Vlc3NpbmcuXG41LiBPbmNlIHlvdSdyZSBoYXBweSwgdGhlIHNldHVwIGlzIHNhdmVkIHVuZGVyICoqU3RhYmxlIHNldHRpbmdzKiogZm9yIHNhZmVrZWVwaW5nLlxuXG5BIHJlYWwgZnJhbWUgcmF0ZSBvZiAqKjMwIGZwcyBvciBtb3JlKiogKDYwIHNob3duIHdpdGggMnggZnJhbWUgZ2VuZXJhdGlvbikgaXMgdHJlYXRlZCBhcyBzdGFibGUgZm9yIHRoZXNlIHJ1bm5lcnMuXG5cbiMjIFVwZGF0ZXNcblxuVGhlIHR1bmVyIGNoZWNrcyB0aGlzIHBhZ2Ugb25jZSBhIGRheS4gV2hlbiBhIG5ldyB2ZXJzaW9uIGlzIG91dCwgYSBiYW5uZXIgc2hvd3Mgd2hhdCdzIG5ldyBhbmQgYW4gKipVcGRhdGUqKiBidXR0b24gaW5zdGFsbHMgaXQgYW5kIHJlc3RhcnRzLiBZb3VyIHNldHRpbmdzLCBoaXN0b3J5IGFuZCBub3RlcyBhcmUga2VwdCwgYW5kIHRoZSBwcmV2aW91cyB2ZXJzaW9uIGlzIHNhdmVkIGluIGNhc2UgeW91IG5lZWQgaXQuXG5cbkV2ZXJ5IHVwZGF0ZSBpcyAqKmNyeXB0b2dyYXBoaWNhbGx5IHNpZ25lZCoqLiBUaGUgdHVuZXIgdmVyaWZpZXMgdGhlIHNpZ25hdHVyZSBhbmQgdGhlIGZpbGUgYmVmb3JlIGluc3RhbGxpbmcsIGFuZCByZWZ1c2VzIGFueXRoaW5nIHRoYXQgd2Fzbid0IHB1Ymxpc2hlZCBieSB0aGlzIHByb2plY3QuXG5cblRoZSBmdWxsIHNvdXJjZSBpcyBpbiB0aGlzIHJlcG9zaXRvcnk6IFtgc2FtbWljaF90dW5lci5weWBdKHNhbW1pY2hfdHVuZXIucHkpIGlzIHRoZSBzYW1lIGZpbGUgdGhlIHJlbGVhc2UgemlwIGNvbnRhaW5zLlxuXG4jIyBQcml2YWN5XG5cbi0gRXZlcnl0aGluZyBzdGF5cyBvbiB5b3VyIFBDOiB5b3VyIHNldHRpbmdzLCBzZXNzaW9uIGhpc3RvcnksIG5vdGVzIGFuZCBiYWNrdXBzLlxuLSBUaGUgdHVuZXIgY29udGFpbnMgbm90aGluZyB0aGF0IGlkZW50aWZpZXMgeW91LCBhbmQgb24gc2NyZWVuIHlvdXIgdXNlciBmb2xkZXIgaXMgc2hvd24gYXMgYH5gLlxuLSBJdCBvbmx5IGdvZXMgb25saW5lIHRvIHJlYWQgcHVibGljIEdpdEh1YiBwYWdlczogdGhpcyBwYWdlIGZvciB0dW5lciB1cGRhdGVzLCBhbmQgVk9ES0EncyBwdWJsaWMgcmVwb3NpdG9yeSBmb3IgaXRzIHJlbGVhc2Ugbm90ZXMsIHNldHRpbmdzIGxpc3QgYW5kIHZpZGVvIG1lbW9yeSBtb2RlbC4gTm9uZSBvZiB0aGVzZSByZXF1ZXN0cyBzZW5kIGFueXRoaW5nIGFib3V0IHlvdSBvciB5b3VyIFBDLlxuLSAqKlNoYXJlIHJlcG9ydCoqIHNlbmRzIG5vdGhpbmcgYnkgaXRzZWxmLiBJdCBvcGVucyBhIHByZS1maWxsZWQgR2l0SHViIGlzc3VlIHRoYXQgeW91IGNhbiByZWFkIGFuZCBlZGl0IGJlZm9yZSBwb3N0aW5nLlxuLSBJdCBydW5zIGFzIGEgc21hbGwgbG9jYWwgd2ViIHBhZ2UgaW4gaXRzIG93biB3aW5kb3csIHJlYWNoYWJsZSBvbmx5IGZyb20geW91ciBvd24gUEMuXG5cbiMjIEtub3duIGxpbWl0YXRpb25zXG5cbi0gKipTdGlsbCBpbiBwcm9ncmVzczoqKiBzdWdnZXN0aW9ucyBhcmUgZWR1Y2F0ZWQgZ3Vlc3NlcyB0aGF0IGltcHJvdmUgd2l0aCBlYWNoIHNlc3Npb24uIFNvbWUgc2V0dGluZ3Mgc3RpbGwgbmVlZCBhIG1hbnVhbCB0b3VjaCwgcGFydGljdWxhcmx5IGFmdGVyIGEgcnVubmVyIHVwZGF0ZSBjaGFuZ2VzIGhvdyB0aGV5IGJlaGF2ZS5cbi0gKipPdGhlciBydW5uZXJzIGFyZSB1bnRlc3RlZDoqKiBvbmx5IFZPREtBIGlzIGZ1bGx5IHN1cHBvcnRlZC4gT3RoZXIgcnVubmVycyBoYXZlIGhhZCBicmllZiB0cmlhbHMgb25seSwgc28gaXNzdWVzIHdpdGggdGhlbSBhcmUgdW5rbm93bi5cbi0gKipOZXcgVk9ES0Egc2V0dGluZ3M6KiogdGhlIHVwZGF0ZSBjaGVjayBmaW5kcyBuZXcgc2V0dGluZ3MgYW5kIHB1dHMgdGhlbSBvbiB0aGUgVHVuZSB0YWIsIGJ1dCBBdXRvIGxlYXZlcyB0aGVtIGFsb25lIHVudGlsIHRoZSB0dW5lciBpcyB1cGRhdGVkIHRvIHVuZGVyc3RhbmQgdGhlbS5cbi0gKipWaWRlbyBtZW1vcnkgZXN0aW1hdGVzIHJ1biBsb3c6KiogVk9ES0EncyBtb2RlbCBjb3VudHMgb25seSB0aGUgYmlnIGZlYXR1cmVzIChyZXNvbHV0aW9uLCB1cHNjYWxlciwgUmF5IFJlY29uc3RydWN0aW9uLCBmcmFtZSBnZW5lcmF0aW9uKSwgbm90IHNoYWRvd3MsIHJlZmxlY3Rpb25zIG9yIHN0cmVhbWluZy4gUmVhbCBzZXNzaW9ucyBvZnRlbiB1c2UgbW9yZSwgd2hpY2ggaXMgd2h5IHRoZSB0dW5lciBzaG93cyBib3RoLlxuLSAqKkFNRCBhbmQgSW50ZWwgZHJpdmVyIHNldHRpbmdzIGFyZSBleHBlcmltZW50YWw6KiogdGhleSB3ZXJlIGJ1aWx0IGZyb20gdGhlIHZlbmRvcnMnIG9mZmljaWFsIGRvY3VtZW50YXRpb24sIG5vdCB0ZXN0ZWQgb24gZXZlcnkgY2FyZC4gQ2hlY2sgeW91ciBkcml2ZXIgYXBwIGFmdGVyIHRoZSBnYW1lIGNsb3Nlcy5cbi0gKipEcml2ZXIgdGV4dHVyZSBvdmVycmlkZXMqKiBkb24ndCBhbHdheXMgdGFrZSBlZmZlY3QgaW4gRGlyZWN0WCAxMiBnYW1lcywgYW5kIHRoZSBydW5uZXJzIHJlbmRlciB0aHJvdWdoIERpcmVjdFggMTIuIENvbXBhcmUgYmVmb3JlIGFuZCBhZnRlci5cbi0gKipPbGRlciBHUFVzOioqIGNhcmRzIHdpdGhvdXQgaGFyZHdhcmUgcmF5IHRyYWNpbmcgb3IgbWVzaCBzaGFkZXJzIChzdWNoIGFzIHRoZSBHVFggMTAgc2VyaWVzKSBhcmUgYmVsb3cgd2hhdCB0aGUgcnVubmVycyBuZWVkLlxuLSAqKjE2IEdCIG9mIHN5c3RlbSBSQU0gaXMgdGlnaHQ6KiogdGhlIGdhbWUgYWxvbmUgY2FuIHVzZSAxNSBHQiBvciBtb3JlLiBDbG9zZSBvdGhlciBhcHBzIGFuZCBrZWVwIFdpbmRvd3MnIHBhZ2UgZmlsZSBvbi5cblxuIyMgRGlzY2xhaW1lclxuXG5TYW1taWNoIFR1bmVyIGlzIGFuIHVub2ZmaWNpYWwsIGZhbi1tYWRlIHRvb2wuIEl0IGlzIG5vdCBhZmZpbGlhdGVkIHdpdGggb3IgZW5kb3JzZWQgYnkgUm9ja3N0YXIgR2FtZXMsIFRha2UtVHdvIEludGVyYWN0aXZlLCBOVklESUEsIEFNRCwgSW50ZWwsIG9yIHRoZSBWT0RLQSBvciBMYXJwQ2l0eSBwcm9qZWN0cy4gSXQgb25seSBjaGFuZ2VzIHRoZSBydW5uZXJzJyBvd24gc2V0dGluZ3MgZmlsZXMgYW5kIHlvdXIgZ3JhcGhpY3MgZHJpdmVyIHNldHRpbmdzLCBhbmQgaXQgYmFja3MgdXAgdGhlIHNldHRpbmdzIGZpbGUgYmVmb3JlIGV2ZXJ5IGNoYW5nZS4gVXNlIGl0IGF0IHlvdXIgb3duIHJpc2suXG4iLCAiLmdpdGh1Yi9JU1NVRV9URU1QTEFURS9wcm9ibGVtLnltbCI6ICJuYW1lOiBQcm9ibGVtIHJlcG9ydFxuZGVzY3JpcHRpb246IFNvbWV0aGluZyBsb29rZWQgd3JvbmcsIHJhbiBiYWRseSBvciBjcmFzaGVkXG50aXRsZTogXCJSZXBvcnQ6IFwiXG5ib2R5OlxuICAtIHR5cGU6IG1hcmtkb3duXG4gICAgYXR0cmlidXRlczpcbiAgICAgIHZhbHVlOiB8XG4gICAgICAgIFRoYW5rcyBmb3IgaGVscGluZyBpbXByb3ZlIFNhbW1pY2ggVHVuZXIhXG4gICAgICAgICoqVGlwOioqIHRoZSB0dW5lciBjYW4gZmlsbCB0aGlzIGluIGZvciB5b3UuIEluIHRoZSB0dW5lciwgb3BlbiAqKlx1ZDgzZVx1ZGU3YSBUcm91Ymxlc2hvb3RlcioqIChvciAqKlNlc3Npb25zICYgY3Jhc2hlcyoqKSBhbmQgY2xpY2sgKipcdWQ4M2RcdWRjZTQgU2hhcmUgcmVwb3J0KiouXG4gIC0gdHlwZTogZHJvcGRvd25cbiAgICBpZDogcnVubmVyXG4gICAgYXR0cmlidXRlczpcbiAgICAgIGxhYmVsOiBSdW5uZXJcbiAgICAgIG9wdGlvbnM6XG4gICAgICAgIC0gVk9ES0FcbiAgICAgICAgLSBMYXJwQ2l0eSAoZXhwZXJpbWVudGFsKVxuICAgICAgICAtIE90aGVyIHJ1bm5lciAoZXhwZXJpbWVudGFsKVxuICAgIHZhbGlkYXRpb25zOlxuICAgICAgcmVxdWlyZWQ6IHRydWVcbiAgLSB0eXBlOiBpbnB1dFxuICAgIGlkOiB2ZXJzaW9uc1xuICAgIGF0dHJpYnV0ZXM6XG4gICAgICBsYWJlbDogVmVyc2lvbnNcbiAgICAgIGRlc2NyaXB0aW9uOiBUaGUgU2FtbWljaCBUdW5lciB2ZXJzaW9uICh0b3AgbGVmdCBvZiB0aGUgd2luZG93KSBhbmQgeW91ciBydW5uZXIncyB2ZXJzaW9uLlxuICAgICAgcGxhY2Vob2xkZXI6IFwiVHVuZXIgdjIuMjcuMSwgVk9ES0EgMC44LjFcIlxuICAgIHZhbGlkYXRpb25zOlxuICAgICAgcmVxdWlyZWQ6IHRydWVcbiAgLSB0eXBlOiBpbnB1dFxuICAgIGlkOiBoYXJkd2FyZVxuICAgIGF0dHJpYnV0ZXM6XG4gICAgICBsYWJlbDogR3JhcGhpY3MgY2FyZCwgQ1BVIGFuZCBSQU1cbiAgICAgIHBsYWNlaG9sZGVyOiBcIlJUWCA0MDcwIFRpIDEyIEdCLCBSeXplbiA3IDU4MDBYM0QsIDMyIEdCXCJcbiAgLSB0eXBlOiBjaGVja2JveGVzXG4gICAgaWQ6IHByb2JsZW1zXG4gICAgYXR0cmlidXRlczpcbiAgICAgIGxhYmVsOiBXaGF0IGRpZCB5b3Ugc2VlP1xuICAgICAgb3B0aW9uczpcbiAgICAgICAgLSBsYWJlbDogQ3Jhc2ggb3IgZnJlZXplXG4gICAgICAgIC0gbGFiZWw6IExvdyBmcmFtZSByYXRlIG9yIHN0dXR0ZXJcbiAgICAgICAgLSBsYWJlbDogQmxvY2t5IG9yIHBpeGVsYXRlZCBzaGFkb3dzLCBvciBibGFjayBzcXVhcmVzXG4gICAgICAgIC0gbGFiZWw6IEZsaWNrZXJpbmcgbGlnaHRzLCBzaGFkb3dzIG9yIGNhciB3aW5kb3dzXG4gICAgICAgIC0gbGFiZWw6IFRoaW5ncyBwb3BwaW5nIGluIGFuZCBvdXRcbiAgICAgICAgLSBsYWJlbDogU2hpbW1lcmluZyB0cmVlcyBvciBmb2xpYWdlXG4gICAgICAgIC0gbGFiZWw6IE91dCBvZiB2aWRlbyBtZW1vcnlcbiAgICAgICAgLSBsYWJlbDogR2hvc3RpbmcsIHNtZWFyaW5nIG9yIHRyYWlsc1xuICAgICAgICAtIGxhYmVsOiBTb21ldGhpbmcgZWxzZVxuICAtIHR5cGU6IHRleHRhcmVhXG4gICAgaWQ6IHdoYXRcbiAgICBhdHRyaWJ1dGVzOlxuICAgICAgbGFiZWw6IFdoYXQgaGFwcGVuZWQ/XG4gICAgICBkZXNjcmlwdGlvbjogV2hlcmUgeW91IHdlcmUsIHdoYXQgaXQgbG9va2VkIGxpa2UsIGFuZCB3aGF0IHlvdSBjaGFuZ2VkIGJlZm9yZSBpdCBzdGFydGVkLiBTY3JlZW5zaG90cyBoZWxwIGEgbG90LlxuICAgIHZhbGlkYXRpb25zOlxuICAgICAgcmVxdWlyZWQ6IHRydWVcbiAgLSB0eXBlOiB0ZXh0YXJlYVxuICAgIGlkOiB0cmllZFxuICAgIGF0dHJpYnV0ZXM6XG4gICAgICBsYWJlbDogV2hhdCBkaWQgeW91IHRyeSwgYW5kIGRpZCBpdCBoZWxwP1xuICAgICAgcGxhY2Vob2xkZXI6IFwiU2V0IHJheS10cmFjZWQgbGFtcCBzaGFkb3dzIGJhY2sgdG8gZGVmYXVsdDogZml4ZWQgaXQuXCJcbiJ9"   # the repo's README and issue form, bundled by build.py so Publish keeps them current
 
 def repo_files():
     import base64
@@ -7782,6 +8744,21 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 mem_["target_fps"] = v
             save_json(rfile("auto.json"), mem_)
             return self.send(200, json.dumps(dict(ok=True, target=mem_.get("target_fps"))))
+        if p == "/api/quality":
+            tgt_ = load_json(rfile("auto.json"), {}).get("target_fps")
+            tgt_ = tgt_ if isinstance(tgt_, int) else None
+            if body.get("tier"):
+                return self.send(200, json.dumps(quality_plan(body["tier"], tgt_, state_with(body.get("values")))))
+            return self.send(200, json.dumps(quality_preview(tgt_, body.get("values"))))
+        if p == "/api/quality/ignore":
+            ig = fps_ignored()
+            ig ^= {int(body.get("id") or 0)}
+            save_json(rfile("fps_ignore.json"), dict(sessions=sorted(ig)[-200:]))
+            return self.send(200, '{"ok":true}')
+        if p == "/api/quality/picked":
+            save_json(rfile("quality_pick.json"), dict(time=time.time(), tier=body.get("tier"), est_lo=body.get("est_lo"),
+                                                       est_hi=body.get("est_hi"), values=body.get("values") or {}))
+            return self.send(200, '{"ok":true}')
         if p == "/api/target/suggest":
             st_ = TUNER.state()
             if body.get("values") and isinstance(body["values"], dict):
@@ -8054,6 +9031,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self.send(200, json.dumps(launch_runner()))
         if p == "/api/runner/close":
             return self.send(200, json.dumps(close_launcher()))
+        if p == "/api/vodka/unlocker":
+            return self.send(200, json.dumps(vodka_unlocker(body.get("on", True))))
         if p == "/api/processes":
             return self.send(200, json.dumps(running_processes()))
         if p == "/api/shortcut":
@@ -8084,6 +9063,23 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self.send(200, '{"ok":true}')
         if p == "/api/saves":
             return self.send(200, json.dumps(save_locations()))
+        if p in ("/api/saves/preview", "/api/saves/migrate", "/api/saves/restore", "/api/saves/backups"):
+            try:
+                if p.endswith("preview"):
+                    res = saves_preview(body.get("from"), body.get("to"))
+                elif p.endswith("migrate"):
+                    res = saves_migrate(body.get("from"), body.get("to"))
+                elif p.endswith("restore"):
+                    res = saves_restore(body.get("id"), body.get("side"))
+                else:
+                    if body.get("open") and IS_WIN and os.path.isdir(save_backup_root()):
+                        os.startfile(save_backup_root())  # noqa
+                    res = dict(ok=True, list=save_backups())
+            except SaveError as e:
+                res = dict(ok=False, error=str(e))
+            except OSError as e:
+                res = dict(ok=False, error=f"Nothing was swapped: Windows said \"{e.strerror or e}\".")
+            return self.send(200, json.dumps(res))
         if p == "/api/saves/open":
             loc = next((x for x in save_locations() if x["id"] == body.get("id")), None)
             if not loc or not os.path.isdir(loc["folder"]):
@@ -8134,6 +9130,65 @@ def vodka_launcher_exe():
     d = vodka_dir(cfg)
     exe = os.path.join(d, "vodka-launcher.exe") if d else None
     return exe if exe and os.path.isfile(exe) else None
+
+MFG_CONTROL, MFG_UI = "RTXMFG-Universal.json", "RTXMFG-UI.ini"      # MFG-Unlocker's own files, next to vodka.exe
+
+def mfg_lock(vdir):
+    """The multiplier MFG-Unlocker is locked to, or None when it follows the game's setting (or never ran here).
+    Its own "fixed" mode silently wins over what VODKA asks for."""
+    c = load_json(os.path.join(vdir or "", MFG_CONTROL), None)
+    if not isinstance(c, dict) or c.get("followGame") is not False:
+        return None
+    return c.get("multiplier") if c.get("mode") == "fixed" else "dynamic"
+
+def mfg_follow_game(vdir):
+    """Turn on MFG-Unlocker's "Follow game" option, keeping everything else it saved."""
+    jp, ip = os.path.join(vdir, MFG_CONTROL), os.path.join(vdir, MFG_UI)
+    for p in (jp, ip):
+        if os.path.isfile(p):
+            shutil.copyfile(p, os.path.join(rdir(), "backups", time.strftime("%Y%m%d-%H%M%S-") + os.path.basename(p)))
+    c = load_json(jp, None)
+    if not isinstance(c, dict):
+        c = dict(mode="fixed", multiplier=2, dynamicTargetFrameRate=0, dlssgPreset=0, dlssgDefaults=1, vsyncMode=0,
+                 reflexFrameLimitFps=0, generatedOnlyDebug=False, intervalLogging=True, version=13)
+    c = dict(dict(followGame=True), **c)
+    c["followGame"] = True
+    atomic_write(jp, json.dumps(c, separators=(",", ":")) + "\n")
+    t = read_text(ip) or ""
+    if re.search(r"(?m)^FollowGameMode=.*$", t):
+        t = re.sub(r"(?m)^FollowGameMode=[^\r\n]*", "FollowGameMode=1", t)
+    elif re.search(r"(?m)^\[RTXMFG\]", t):
+        t = re.sub(r"(?m)^\[RTXMFG\][^\r\n]*", "[RTXMFG]\nFollowGameMode=1", t, count=1)
+    else:
+        t = "[RTXMFG]\nFollowGameMode=1\n" + t
+    atomic_write(ip, t)
+
+def vodka_unlocker(on=True):
+    """Turn VODKA's own "Unlock frame generation" switch on or off: RTX 20/30/40 cards need it for 3x and 4x."""
+    if (CURRENT.get("r") or {}).get("kind", "vodka") != "vodka":
+        return dict(ok=False, error="Pick VODKA first.")
+    pr = running_processes()
+    if pr.get("vodka.exe"):
+        return dict(ok=False, error="The game is running. Quit it first.")
+    if pr.get("vodka-launcher.exe"):
+        return dict(ok=False, error="VODKA's launcher is open and would undo this. Close it first.")
+    path, cfg = read_launcher_config()
+    if not path or not isinstance(cfg.get("launch"), dict):
+        return dict(ok=False, error="Couldn't find VODKA's launcher settings. Open its launcher once, then try again.")
+    own = cfg["launch"].get("mfgUnlocker") or ""
+    dll = own or os.path.join(vodka_dir(cfg) or "", "mfg", "MFGUnlocker.dll")
+    if on and not os.path.isfile(dll):
+        return dict(ok=False, error="MFG-Unlocker isn't installed. In VODKA's launcher, open System, then Get Runtimes, and "
+                                    "install it. Then try again.")
+    try:
+        shutil.copyfile(path, os.path.join(rdir(), "backups", time.strftime("launcher-config-%Y%m%d-%H%M%S.json")))
+        cfg["launch"]["useMfgUnlocker"] = bool(on)
+        atomic_write(path, json.dumps(cfg, indent=2, ensure_ascii=False))
+        if on:
+            mfg_follow_game(vodka_dir(cfg))
+    except OSError as e:
+        return dict(ok=False, error=f"Couldn't write the frame generation settings: {e.strerror or e}")
+    return dict(ok=True, on=bool(on))
 
 def launch_runner():
     r = CURRENT.get("r") or {}
