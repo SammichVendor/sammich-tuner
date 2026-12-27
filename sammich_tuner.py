@@ -2671,6 +2671,8 @@ def parse_ts(s):
 def parse_launcher_log(text):
     runs, cur = [], None
     for line in text.splitlines():
+        if "\x1b" in line:
+            line = ANSI_RE.sub("", line)
         m = re.match(r"^\[launcher\] (.+?) • (.*)$", line)
         if m:
             cur = dict(kind=m.group(1), exe=m.group(2), start=None, end=None, settings=None, hitches=[],
